@@ -2,14 +2,12 @@
 
 ## Supported Versions
 
-skeino is currently in the `0.1.x` (beta) series. Security fixes are applied to
-the latest released version. Until a `1.0.0` release, only the most recent
-`0.1.x` release is supported.
+Security fixes are applied to the latest released version only.
 
-| Version | Supported |
-| ------- | --------- |
-| 0.1.x   | ✅        |
-| < 0.1   | ❌        |
+| Version            | Supported |
+| ------------------ | --------- |
+| The latest release | ✅        |
+| Any earlier one    | ❌        |
 
 ## Reporting a Vulnerability
 

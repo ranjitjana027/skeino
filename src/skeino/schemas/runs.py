@@ -167,6 +167,10 @@ class RunCreateRequest(BaseModel):
             raise ValueError(
                 f"config keys starting with '{_RESERVED_CONFIG_PREFIX}' are reserved."
             )
+        # Empty values count as absent.
+        metadata = config.get("metadata")
+        if metadata and not isinstance(metadata, dict):
+            raise ValueError("config.metadata must be an object.")
         return config
 
 

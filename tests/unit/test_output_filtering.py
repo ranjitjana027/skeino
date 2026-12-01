@@ -5,10 +5,15 @@ reaching clients. If the schema can't be introspected the filter must drop
 everything (fail closed) rather than pass everything through (a data leak).
 """
 
+import logging
 from types import SimpleNamespace
-from typing import TypedDict
+from typing import Any, TypedDict
 
-from skeino.streaming.runner import Streamer
+import pytest
+
+from skeino.schemas import RunCreateRequest
+from skeino.streaming.runner import Streamer, hides_state_keys
+from tests.real_graphs import build_dunder_key
 
 
 class _OutputSchema(TypedDict):
@@ -102,3 +107,118 @@ def test_updates_filter_keeps_the_interrupt_channel() -> None:
         "simple": {"messages": [{"id": "a"}]},
         "__interrupt__": [{"value": {"action_requests": []}, "id": "i1"}],
     }
+
+
+def test_updates_filter_strips_internal_keys_from_each_list_item() -> None:
+    streamer = Streamer(SimpleNamespace(output_schema=_OutputSchema))
+    filtered = streamer._filter_updates(
+        {"node": [{"messages": [{"id": "a"}], "evidence": "x"}, {"evidence": "y"}]}
+    )
+    assert filtered == {"node": [{"messages": [{"id": "a"}]}, {}]}
+
+
+@pytest.mark.parametrize(
+    "update",
+    ["internal-secret", 7, True, ["internal-secret"], [["internal-secret"]]],
+    ids=["str", "int", "bool", "list-of-str", "nested-list"],
+)
+def test_updates_filter_drops_and_logs_what_it_cannot_filter(
+    update: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    streamer = Streamer(SimpleNamespace(output_schema=_OutputSchema))
+    with caplog.at_level(logging.WARNING, logger="skeino.streaming.runner"):
+        filtered = streamer._filter_updates({"leaky_node": update})
+
+    assert filtered == {"leaky_node": [] if isinstance(update, list) else None}
+    assert "leaky_node" in caplog.text
+    # The log says what was dropped, never what it held.
+    assert "internal-secret" not in caplog.text
+
+
+def test_updates_filter_keeps_a_node_without_writes_silently(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    streamer = Streamer(SimpleNamespace(output_schema=_OutputSchema))
+    with caplog.at_level(logging.WARNING, logger="skeino.streaming.runner"):
+        assert streamer._filter_updates({"node": None}) == {"node": None}
+    assert caplog.text == ""
+
+
+def test_updates_filter_keeps_a_list_item_without_writes_silently(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    streamer = Streamer(SimpleNamespace(output_schema=_OutputSchema))
+    with caplog.at_level(logging.WARNING, logger="skeino.streaming.runner"):
+        filtered = streamer._filter_updates({"node": [None, {"evidence": "y"}]})
+
+    assert filtered == {"node": [None, {}]}
+    assert caplog.text == ""
+
+
+def test_updates_filter_keeps_the_cache_metadata_channel() -> None:
+    streamer = Streamer(SimpleNamespace(output_schema=_OutputSchema))
+    payload = {"__metadata__": {"cached": True}}
+    assert streamer._filter_updates(payload) == payload
+
+
+def test_values_filter_passes_an_absent_snapshot_silently(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    streamer = Streamer(SimpleNamespace(output_schema=_OutputSchema))
+    with caplog.at_level(logging.WARNING, logger="skeino.streaming.runner"):
+        assert streamer.filter_values(None) is None
+
+    assert caplog.text == ""
+
+
+@pytest.mark.parametrize(
+    "payload",
+    ["internal-secret", [{"evidence": "internal-secret"}], 7],
+    ids=["str", "list", "int"],
+)
+def test_values_filter_drops_and_logs_a_non_mapping_snapshot(
+    payload: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    streamer = Streamer(SimpleNamespace(output_schema=_OutputSchema))
+    with caplog.at_level(logging.WARNING, logger="skeino.streaming.runner"):
+        assert streamer.filter_values(payload) is None
+
+    assert "output filter" in caplog.text
+    assert "internal-secret" not in caplog.text
+
+
+def test_values_filter_without_schema_passes_a_non_mapping_snapshot() -> None:
+    streamer = Streamer(SimpleNamespace())
+    assert streamer.filter_values(["a"]) == ["a"]
+
+
+@pytest.mark.parametrize("mode", ["values", "updates"])
+async def test_a_non_mapping_event_is_not_streamed(mode: str) -> None:
+    async def astream(*_args: Any, **_kwargs: Any) -> Any:
+        yield mode, ["internal-secret"]
+
+    streamer = Streamer(SimpleNamespace(output_schema=_OutputSchema, astream=astream))
+    request = RunCreateRequest(assistant_id="agent", stream_mode=[mode])
+
+    assert [e async for e in streamer.stream({}, {}, request, [mode])] == []
+
+
+def test_cache_metadata_is_not_assumed_when_a_node_has_that_name() -> None:
+    graph = SimpleNamespace(
+        output_schema=_OutputSchema, nodes={"__metadata__": object()}
+    )
+    payload = {"__metadata__": {"cached": True}}
+
+    assert Streamer(graph)._filter_updates(payload) == {"__metadata__": {}}
+
+
+def test_cache_metadata_is_only_a_boolean_flag() -> None:
+    # A subgraph may have a node of that name, writing anything under ``cached``.
+    streamer = Streamer(SimpleNamespace(output_schema=_OutputSchema))
+    payload = {"__metadata__": {"cached": "internal-secret"}}
+
+    assert streamer._filter_updates(payload) == {"__metadata__": {}}
+
+
+def test_a_hidden_state_key_with_a_reserved_looking_name_counts() -> None:
+    assert hides_state_keys(build_dunder_key(None), frozenset({"messages"}))

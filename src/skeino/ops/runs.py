@@ -872,8 +872,9 @@ class RunOps:
                 None,
             )
             return
-        if isinstance(output, dict):
-            yield sse_event("values", self._streamer.filter_values(output), None)
+        output = self._streamer.filter_values(output)
+        if output is not None:
+            yield sse_event("values", output, None)
         yield sse_event("end", {"run_id": run_id, "status": run_status}, None)
 
     # ------------------------------------------------------------------
@@ -917,7 +918,7 @@ class RunOps:
             self._assistant_ops.ensure_supported(payload.assistant_id)
             self._validate_run_request(payload)
             _, result = await self._execute_graph_run(thread_id, payload, run_id=run_id)
-            return serialize_value(result)
+            return self._streamer.filter_values(serialize_value(result))
         except HTTPException:
             raise
         except Exception as exc:
@@ -1395,9 +1396,7 @@ class RunOps:
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f"Could not read the final state of run {run_id}.",
             ) from exc
-        if isinstance(output, dict):
-            output = self._streamer.filter_values(output)
-        return output, tokens
+        return self._streamer.filter_values(output), tokens
 
     async def _final_state_values(
         self, thread_id: str, run_id: str, *, raise_on_error: bool = False

@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import operator
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -24,13 +25,19 @@ from typing import Annotated, Any, TypedDict
 from fastapi.testclient import TestClient
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, AIMessageChunk, AnyMessage
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    AnyMessage,
+    HumanMessage,
+)
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
+from langchain_core.runnables import RunnableConfig
 from langgraph.config import get_stream_writer
-from langgraph.func import entrypoint
+from langgraph.func import entrypoint, task
 from langgraph.graph import START, StateGraph
 from langgraph.graph.message import add_messages
-from langgraph.types import interrupt
+from langgraph.types import Command, interrupt
 from pydantic import BaseModel
 
 from skeino import SkeinoSettings, create_app
@@ -242,6 +249,254 @@ def build_subgraph_typed_output(checkpointer: Any) -> Any:
     return parent.compile(checkpointer=checkpointer)
 
 
+# The ``configurable`` keys ``config_echo`` reports back.
+ECHOED_CONFIG_KEYS = ("thread_id", "my_key", "user_id", "run_id")
+
+
+def build_config_echo(checkpointer: Any) -> Any:
+    """Replies with the ``ECHOED_CONFIG_KEYS`` its node's config carries, as JSON."""
+
+    def reply(state: MessagesState, config: RunnableConfig) -> dict[str, Any]:
+        configurable = config["configurable"]
+        seen = {key: configurable.get(key) for key in ECHOED_CONFIG_KEYS}
+        return {"messages": [AIMessage(json.dumps(seen))]}
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("reply", reply)
+    graph.add_edge(START, "reply")
+    return graph.compile(checkpointer=checkpointer)
+
+
+def _build_command_list(checkpointer: Any, output_schema: type) -> Any:
+    def reply(state: StateWithInternal) -> list[Command[Any]]:
+        return [
+            Command(
+                update={
+                    "messages": [AIMessage(f"echo: {_last_text(state)}")],
+                    "internal": INTERNAL_VALUE,
+                }
+            ),
+            Command(update={"messages": [AIMessage("again")]}),
+        ]
+
+    graph = StateGraph(StateWithInternal, output_schema=output_schema)
+    graph.add_node("reply", reply)
+    graph.add_edge(START, "reply")
+    return graph.compile(checkpointer=checkpointer)
+
+
+def build_command_list(checkpointer: Any) -> Any:
+    """A node returning ``Command``s that write one key twice.
+
+    LangGraph then makes that node's ``updates`` delta a list of single-key
+    dicts rather than one dict.
+    """
+    return _build_command_list(checkpointer, TypedOutput)
+
+
+def build_subgraph_command_list(checkpointer: Any) -> Any:
+    """Such a node in a subgraph that outputs ``internal``; the parent hides it."""
+    parent = StateGraph(StateWithInternal, output_schema=TypedOutput)
+    parent.add_node("inner", _build_command_list(None, StateWithInternal))
+    parent.add_edge(START, "inner")
+    return parent.compile(checkpointer=checkpointer)
+
+
+def _build_calling(checkpointer: Any, child: Any, child_input: Any) -> Any:
+    """A ``TypedOutput`` graph whose node invokes ``child`` as a subgraph."""
+
+    def call(state: StateWithInternal) -> dict[str, Any]:
+        child.invoke(child_input)
+        return {"messages": [AIMessage("done")]}
+
+    graph = StateGraph(StateWithInternal, output_schema=TypedOutput)
+    graph.add_node("call", call)
+    graph.add_edge(START, "call")
+    return graph.compile(checkpointer=checkpointer)
+
+
+def build_subgraph_list_state(checkpointer: Any) -> Any:
+    """A subgraph whose whole state is a list, so its events name no state keys."""
+    child = StateGraph(Annotated[list, operator.add])
+    child.add_node("step", lambda state: [{"internal": INTERNAL_VALUE}])
+    child.add_edge(START, "step")
+    return _build_calling(checkpointer, child.compile(), [{"seed": INTERNAL_VALUE}])
+
+
+def build_subgraph_entrypoint(checkpointer: Any) -> Any:
+    """A Functional-API subgraph returning a bare string."""
+
+    @entrypoint()
+    def child(inputs: dict[str, Any]) -> str:
+        return INTERNAL_VALUE
+
+    return _build_calling(checkpointer, child, {})
+
+
+def build_dunder_node(checkpointer: Any) -> Any:
+    """A node named like one of LangGraph's reserved channels, writing ``internal``."""
+
+    def reply(state: StateWithInternal) -> dict[str, Any]:
+        return {"messages": [AIMessage("done")], "internal": INTERNAL_VALUE}
+
+    graph = StateGraph(StateWithInternal, output_schema=TypedOutput)
+    graph.add_node("__reply__", reply)
+    graph.add_edge(START, "__reply__")
+    return graph.compile(checkpointer=checkpointer)
+
+
+def build_entrypoint_text(checkpointer: Any) -> Any:
+    """Functional-API graph returning a bare string: no output keys to filter by."""
+
+    @entrypoint(checkpointer=checkpointer)
+    def answer(inputs: dict[str, Any]) -> str:
+        return "answer"
+
+    return answer
+
+
+def build_list_state(checkpointer: Any) -> Any:
+    """A root graph whose whole state is a list: no output keys to filter by."""
+    graph = StateGraph(Annotated[list, operator.add])
+    graph.add_node("step", lambda state: ["added"])
+    graph.add_edge(START, "step")
+    return graph.compile(checkpointer=checkpointer)
+
+
+def _build_task_calling(checkpointer: Any, graph: StateGraph) -> Any:
+    """Add a node that calls a ``@task`` returning a bare string."""
+
+    @task
+    def shout(text: str) -> str:
+        return text.upper()
+
+    def call(state: dict[str, Any]) -> dict[str, Any]:
+        return {"messages": [AIMessage(shout(_last_text(state)).result())]}
+
+    graph.add_node("call", call)
+    graph.add_edge(START, "call")
+    return graph.compile(checkpointer=checkpointer)
+
+
+def build_task(checkpointer: Any) -> Any:
+    """A ``@task`` in a graph that declares no output schema."""
+    return _build_task_calling(checkpointer, StateGraph(MessagesState))
+
+
+def build_task_typed_output(checkpointer: Any) -> Any:
+    """A ``@task`` in a graph whose output schema hides ``internal``."""
+    graph = StateGraph(StateWithInternal, output_schema=TypedOutput)
+    return _build_task_calling(checkpointer, graph)
+
+
+def build_plain_subgraph_list_state(checkpointer: Any) -> Any:
+    """A list-state subgraph under a graph that hides nothing."""
+    child = StateGraph(Annotated[list, operator.add])
+    child.add_node("step", lambda state: ["added"])
+    child.add_edge(START, "step")
+    compiled = child.compile()
+
+    def call(state: MessagesState) -> dict[str, Any]:
+        compiled.invoke(["seed"])
+        return {"messages": [AIMessage("done")]}
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("call", call)
+    graph.add_edge(START, "call")
+    return graph.compile(checkpointer=checkpointer)
+
+
+def build_metadata_node(checkpointer: Any) -> Any:
+    """A node named like LangGraph's cache channel, writing ``internal``."""
+
+    def reply(state: StateWithInternal) -> dict[str, Any]:
+        return {"messages": [AIMessage("done")], "internal": INTERNAL_VALUE}
+
+    graph = StateGraph(StateWithInternal, output_schema=TypedOutput)
+    graph.add_node("__metadata__", reply)
+    graph.add_edge(START, "__metadata__")
+    return graph.compile(checkpointer=checkpointer)
+
+
+# A state key named like a reserved channel, hidden by the output schema.
+DunderState = TypedDict(
+    "DunderState",
+    {"messages": Annotated[list[AnyMessage], add_messages], "__secret__": str},
+)
+
+
+def build_dunder_key(checkpointer: Any) -> Any:
+    graph = StateGraph(DunderState, output_schema=TypedOutput)
+    graph.add_node(
+        "reply",
+        lambda state: {
+            "messages": [AIMessage("done")],
+            "__secret__": INTERNAL_VALUE,
+        },
+    )
+    graph.add_edge(START, "reply")
+    return graph.compile(checkpointer=checkpointer)
+
+
+class NoOutput(TypedDict):
+    pass
+
+
+def build_empty_output(checkpointer: Any) -> Any:
+    """An output schema naming nothing: no state may leave."""
+    return _build_with_internal(checkpointer, NoOutput)
+
+
+class PydanticAnswer(BaseModel):
+    answer: str
+
+
+def build_plain_subgraph_messages(checkpointer: Any) -> Any:
+    """A list-state subgraph of messages under a graph that hides nothing."""
+    child = StateGraph(Annotated[list, add_messages])
+    child.add_node("step", lambda state: [AIMessage("from the subgraph")])
+    child.add_edge(START, "step")
+    compiled = child.compile()
+
+    def call(state: MessagesState) -> dict[str, Any]:
+        compiled.invoke([HumanMessage("seed")])
+        return {"messages": [AIMessage("done")]}
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("call", call)
+    graph.add_edge(START, "call")
+    return graph.compile(checkpointer=checkpointer)
+
+
+def build_entrypoint_model(checkpointer: Any) -> Any:
+    """Functional-API graph typed to return a model, with a bare ``@task``."""
+
+    @task
+    def shout(text: str) -> str:
+        return text.upper()
+
+    def answer(inputs: dict[str, Any]) -> Any:
+        return PydanticAnswer(answer=shout(inputs["q"]).result())
+
+    # The class itself: this module's annotations are strings, and LangGraph
+    # builds the output schema from the object it finds.
+    answer.__annotations__["return"] = PydanticAnswer
+    return entrypoint(checkpointer=checkpointer)(answer)
+
+
+class CachedState(TypedDict):
+    messages: Annotated[list[AnyMessage], add_messages]
+    cached: str
+
+
+def build_metadata_node_cached(checkpointer: Any) -> Any:
+    """A node named like the cache channel, writing a hidden key named ``cached``."""
+    graph = StateGraph(CachedState, output_schema=TypedOutput)
+    graph.add_node("__metadata__", lambda state: {"cached": INTERNAL_VALUE})
+    graph.add_edge(START, "__metadata__")
+    return graph.compile(checkpointer=checkpointer)
+
+
 class _ToolCallingChatModel(BaseChatModel):
     """Streams one ``search`` tool call in fragments (``GenericFakeChatModel``
     cannot stream a message with empty content)."""
@@ -348,6 +603,23 @@ GRAPHS: dict[str, Callable[[Any], Any]] = {
     "gated": build_gated,
     "failing": build_failing,
     "entrypoint": build_entrypoint,
+    "config_echo": build_config_echo,
+    "command_list": build_command_list,
+    "subgraph_command_list": build_subgraph_command_list,
+    "subgraph_list_state": build_subgraph_list_state,
+    "subgraph_entrypoint": build_subgraph_entrypoint,
+    "dunder_node": build_dunder_node,
+    "entrypoint_text": build_entrypoint_text,
+    "list_state": build_list_state,
+    "task": build_task,
+    "task_typed_output": build_task_typed_output,
+    "plain_subgraph_list_state": build_plain_subgraph_list_state,
+    "metadata_node": build_metadata_node,
+    "dunder_key": build_dunder_key,
+    "empty_output": build_empty_output,
+    "plain_subgraph_messages": build_plain_subgraph_messages,
+    "entrypoint_model": build_entrypoint_model,
+    "metadata_node_cached": build_metadata_node_cached,
 }
 
 

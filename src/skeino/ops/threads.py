@@ -30,6 +30,7 @@ from skeino.serialization import (
     serialize_state_snapshot,
     serialize_value,
 )
+from skeino.streaming.runner import hides_state_keys
 
 # How many rows of a thread-search page are enriched with graph state at once.
 # Sized to sit under the default checkpointer pool (10 connections) so a search
@@ -315,8 +316,21 @@ class ThreadOps:
             limit=limit,
         ):
             model = serialize_state_snapshot(snapshot)
-            if allowed is not None and isinstance(model.values, dict):
-                model.values = {k: v for k, v in model.values.items() if k in allowed}
+            if allowed is not None:
+                if isinstance(model.values, dict):
+                    model.values = {
+                        k: v for k, v in model.values.items() if k in allowed
+                    }
+                elif hides_state_keys(self._graph, allowed):
+                    # A list-state subgraph's snapshot (``checkpoint_ns``) has
+                    # no keys to check against the output schema.
+                    logger.warning(
+                        "The output filter dropped the %s values of a checkpoint "
+                        "of thread %s: they have no state keys to check",
+                        type(model.values).__name__,
+                        thread_id,
+                    )
+                    model.values = {}
             snapshots.append(model)
         return snapshots
 

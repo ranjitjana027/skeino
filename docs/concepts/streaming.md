@@ -222,16 +222,47 @@ The recognised modes are `values`, `messages`, `messages-tuple`, `tasks`,
 If your graph declares an `output_schema`, skeino only returns the fields that
 schema declares from `values` and `updates` stream events, run output
 (`runs/wait`, `runs/{id}/join`), and thread reads (`GET /threads/{id}`, thread
-search, history). Other stream modes (`messages`, `custom`, `tasks`, `debug`,
-...) are passed through unfiltered: they carry what the graph emits, not state
-keys.
+search, history). A Functional API `@entrypoint` graph has no state of its own,
+so nothing is withheld from it for want of keys; if it is typed to return a
+model, objects are still filtered by that model's fields.
+
+!!! warning "The output schema does not cover every stream mode"
+    `checkpoints`, `tasks`, `debug` and `events` are passed through unfiltered,
+    and they carry full state, task inputs and task results, including the keys
+    the output schema hides. The stream mode is the client's choice, so do not
+    rely on `output_schema` to keep a value from someone who can start a run.
+    `custom` and the message modes are unfiltered too: they carry what the graph
+    writes and the messages it produces.
 
 With `stream_subgraphs`, a subgraph's `values` and `updates` are filtered by the
 **root** graph's output keys, matched by name: keys that exist only in a
 subgraph's state are not streamed. This is stricter than a LangGraph server.
 
+A graph *hides state* when its state, private channels included, has keys that
+its output schema leaves out. Objects (a `values` snapshot, a node delta, a
+history entry) are filtered by key for every graph. What else happens depends on
+this.
+
+For a graph that hides state, an `updates` delta that is a list (a node
+returning several `Command`s that write the same key, or a node of a list-state
+subgraph) is filtered item by item, and whatever has no keys to check is
+withheld and logged as a warning: a `values` or `updates` event that is not an
+object is not sent, a node delta that is neither an object nor a list becomes
+`null`, a list item that is neither an object nor `null` is removed, a history
+entry's list state is returned as `{}`, and run output that is not an object
+becomes `null`. A `@task` called inside a node reports its return value as an
+update of its own, so a bare one becomes `null`.
+
+A graph that hides nothing gets all of these unchanged, subgraph state without
+keys included. Either way, thread reads and history show a state that is a bare
+value as `{}`.
+
+LangGraph's `__interrupt__` entry, and the `__metadata__` entry it adds to the
+`updates` of a cached node, are never filtered. Other names of that shape are
+treated like any other.
+
 The state endpoints (`GET /threads/{id}/state` and its checkpoint variants)
-are the exception: as on LangGraph server, they return the raw checkpoint state,
+are unfiltered as well: as on LangGraph server, they return the raw checkpoint state,
 internal keys included, because tools such as LangGraph Studio inspect it. Don't
 expose them to clients that must not see internal state.
 

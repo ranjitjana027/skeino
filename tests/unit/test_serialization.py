@@ -1,8 +1,10 @@
 """Tests for inbound/outbound payload normalisation."""
 
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from skeino.schemas import CheckpointConfigModel, CommandModel
@@ -90,6 +92,114 @@ def test_build_thread_config_sets_thread_id_and_run_id() -> None:
     assert cfg["run_id"] == UUID(run_id)
     assert cfg["metadata"]["run_id"] == run_id
     assert cfg["metadata"]["thread_id"] == "abc"
+
+
+def test_build_thread_config_owns_the_run_identity() -> None:
+    # LangGraph resumes, ignoring the input, when ``metadata.run_id`` matches the
+    # latest checkpoint's, and final state is read back by it: it is ours to set.
+    run_id = str(uuid4())
+    cfg = build_thread_config(
+        "abc",
+        {
+            "metadata": {"run_id": "theirs", "thread_id": "theirs", "tag": "t"},
+            "configurable": {"run_id": "theirs"},
+        },
+        run_id=run_id,
+    )
+    assert cfg["metadata"] == {"run_id": run_id, "thread_id": "abc", "tag": "t"}
+    assert cfg["configurable"]["run_id"] == run_id
+
+
+def test_build_thread_config_folds_custom_keys_before_the_thread_id() -> None:
+    # LangGraph folds unknown top-level keys into ``configurable``, over what is
+    # there, so none may be left at the top level to overrule the thread id.
+    cfg = build_thread_config(
+        "abc",
+        {
+            "thread_id": "other",
+            "my_key": 1,
+            "user_id": "top",
+            "tags": ["t"],
+            "recursion_limit": 7,
+            "configurable": {"user_id": "nested", "thread_id": "another"},
+        },
+    )
+    assert cfg == {
+        "tags": ["t"],
+        "recursion_limit": 7,
+        "configurable": {"thread_id": "abc", "my_key": 1, "user_id": "top"},
+    }
+
+
+def test_build_thread_config_does_not_fold_values_langgraph_ignores() -> None:
+    # LangGraph skips ``None`` and empty containers when folding; so do we.
+    cfg = build_thread_config(
+        "abc",
+        {"a": None, "b": [], "c": {}, "d": 0, "e": ""},
+    )
+    assert cfg["configurable"] == {"thread_id": "abc", "d": 0, "e": ""}
+
+
+def test_build_thread_config_checkpoint_replaces_client_coordinates() -> None:
+    cfg = build_thread_config(
+        "abc",
+        {
+            "checkpoint_ns": "ns",
+            "configurable": {"checkpoint_map": {"": "x"}, "checkpoint_id": "y"},
+        },
+        checkpoint=CheckpointConfigModel(checkpoint_id="cp1"),
+    )
+    assert cfg["configurable"] == {"thread_id": "abc", "checkpoint_id": "cp1"}
+
+
+@pytest.mark.parametrize(
+    "checkpoint", [{"checkpoint_ns": "n"}, {"checkpoint_map": {"": "m"}}]
+)
+def test_build_thread_config_drops_a_config_id_the_checkpoint_does_not_replace(
+    checkpoint: dict[str, Any],
+) -> None:
+    cfg = build_thread_config(
+        "abc",
+        {"configurable": {"checkpoint_id": "y"}},
+        checkpoint=CheckpointConfigModel(**checkpoint),
+    )
+    assert "checkpoint_id" not in cfg["configurable"]
+
+
+@pytest.mark.parametrize(
+    "checkpoint",
+    [{}, {"thread_id": "abc"}, {"checkpoint_ns": ""}],
+    ids=["empty", "thread-only", "root-namespace"],
+)
+def test_build_thread_config_keeps_config_selectors_when_none_is_requested(
+    checkpoint: dict[str, Any],
+) -> None:
+    cfg = build_thread_config(
+        "abc",
+        {"configurable": {"checkpoint_id": "y"}},
+        checkpoint=CheckpointConfigModel(**checkpoint),
+    )
+    assert cfg["configurable"] == {"thread_id": "abc", "checkpoint_id": "y"}
+
+
+def test_build_thread_config_takes_the_map_but_not_the_thread_of_a_checkpoint() -> None:
+    cfg = build_thread_config(
+        "abc",
+        {"configurable": {"checkpoint_map": {"": "x"}}},
+        checkpoint=CheckpointConfigModel(
+            thread_id="other", checkpoint_map={"": "requested"}
+        ),
+    )
+    assert cfg["configurable"] == {
+        "thread_id": "abc",
+        "checkpoint_map": {"": "requested"},
+    }
+
+
+def test_build_thread_config_keeps_config_coordinates_without_a_checkpoint() -> None:
+    # Selecting a checkpoint of this thread through ``config`` stays possible.
+    cfg = build_thread_config("abc", {"configurable": {"checkpoint_id": "cp1"}})
+    assert cfg["configurable"] == {"thread_id": "abc", "checkpoint_id": "cp1"}
 
 
 def test_interrupt_serializes_to_its_fields_not_its_repr() -> None:

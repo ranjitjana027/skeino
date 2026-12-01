@@ -62,7 +62,8 @@ should be allowed to call the API.
 skeino has no built-in auth in v1. Put authentication in front of it — an API
 gateway, a reverse proxy, or an ASGI middleware / FastAPI dependency on the app
 you control. See
-[Embed in an existing FastAPI app](embedding-fastapi.md#adding-authentication).
+[Embed in an existing FastAPI app](embedding-fastapi.md#adding-authentication),
+including which values in a run request your graph must not trust.
 
 ## Containerise
 

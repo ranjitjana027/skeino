@@ -21,16 +21,20 @@ With ``stream_subgraphs``, an event from a subgraph is named ``mode|namespace``
 (tuple ``messages`` events included; the legacy ``messages/*`` ones are not).
 
 State-bearing events (``values`` and ``updates``) are passed through a
-fail-closed output-key filter so internal pipeline fields never leak to clients.
-LangGraph's own reserved channels (``__interrupt__`` and friends) are exempt:
-they are protocol, not graph state, and a client that never sees
-``__interrupt__`` cannot tell that a run paused for human input.
+fail-closed output-key filter so internal pipeline fields do not leak through
+them. Other modes are not filtered, ``checkpoints``, ``tasks``, ``debug`` and
+``events`` included.
+If the graph hides state, whatever has no keys to filter by (a non-mapping
+snapshot, a bare node delta or list item) is withheld and logged.
+LangGraph's ``__interrupt__`` is exempt: it is protocol, not graph state, and a
+client that never sees it cannot tell that a run paused for human input.
 
 The runner is intentionally stateless across calls; per-stream state lives in
 locals of the async generator.
 """
 
 import logging
+from collections.abc import Mapping
 from typing import Any, AsyncIterator
 
 from langchain_core.messages import (
@@ -48,6 +52,45 @@ from skeino.serialization import (
 )
 
 logger = logging.getLogger(__name__)
+
+# What LangGraph puts beside graph state: how a paused run reports what it is
+# waiting for. Matched exactly, as are all reserved names: a graph may name its
+# own keys and nodes ``__something__``.
+_INTERRUPT_KEY = "__interrupt__"
+# Beside the node names of an ``updates`` payload: ``{"cached": bool}``.
+_METADATA_KEY = "__metadata__"
+
+
+def hides_state_keys(graph: Any, output_keys: frozenset[str] | None) -> bool:
+    """Whether the graph's state has keys that its output schema leaves out.
+
+    Every ``StateGraph`` reports an output schema, built from its state when
+    none was declared, so having one does not mean anything is hidden. Private
+    channels count as hidden. A Functional API graph has no state of its own,
+    only LangGraph's ``__`` channels. ``True`` when the state cannot be
+    inspected.
+    """
+    if output_keys is None:
+        return False
+    builder = getattr(graph, "builder", None)
+    channels = getattr(graph if builder is None else builder, "channels", None)
+    if not isinstance(channels, Mapping):
+        return True
+    return any(
+        name not in output_keys
+        for name in channels
+        # Without a builder these are LangGraph's own; with one, state keys.
+        if builder is not None or not name.startswith("__")
+    )
+
+
+def _is_cache_metadata(key: str, value: JsonValue) -> bool:
+    return (
+        key == _METADATA_KEY
+        and isinstance(value, dict)
+        and set(value) == {"cached"}
+        and isinstance(value["cached"], bool)
+    )
 
 
 def _dump_message(message: BaseMessage) -> JsonValue:
@@ -68,6 +111,10 @@ class Streamer:
         """Capture the graph and resolve its declared output keys for filtering."""
         self._graph = graph
         self._output_keys: frozenset[str] | None = self._resolve_output_keys()
+        # What has no keys to filter by is withheld only if something is hidden.
+        self._hides_state = hides_state_keys(graph, self._output_keys)
+        # LangGraph lets a node take the cache channel's name.
+        self._has_metadata_node = _METADATA_KEY in getattr(graph, "nodes", ())
 
     def _resolve_output_keys(self) -> frozenset[str] | None:
         schema = getattr(self._graph, "output_schema", None)
@@ -101,23 +148,39 @@ class Streamer:
     def _is_allowed(self, key: str) -> bool:
         """Whether a state key may be streamed to clients.
 
-        ``__interrupt__`` (and any other reserved dunder channel LangGraph adds)
-        rides in the same payload as graph state but is not graph state: it is
-        how a paused run reports what it is waiting for, and the SDK's
-        ``useStream`` reads it straight off the ``values`` event. Dropping it
-        would leave the client with a run that simply stopped.
+        ``__interrupt__`` rides in the same payload as graph state but is not
+        graph state, and the SDK's ``useStream`` reads it straight off the
+        ``values`` event. Dropping it would leave the client with a run that
+        simply stopped.
         """
-        if key.startswith("__") and key.endswith("__"):
+        if key == _INTERRUPT_KEY:
             return True
         return self._output_keys is None or key in self._output_keys
 
-    def filter_values(self, payload: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    def filter_values(self, payload: JsonValue) -> JsonValue:
         """Apply the fail-closed output filter to a full-state snapshot.
 
-        Public so a state read outside a live stream (a finished run's final
-        state, sent on join) honours the same output schema as the stream.
+        Public so a state read outside a live stream (a run's final state)
+        honours the same output schema as the stream. A mapping is filtered by
+        key. Anything else has no keys to check: ``None`` is returned in its
+        place if the graph hides state, and it is returned as it is otherwise.
         """
-        return self._filter_values(payload)
+        if isinstance(payload, dict):
+            return self._filter_values(payload)
+        if payload is None or not self._hides_state:
+            return payload
+        self._log_dropped("a state snapshot", payload)
+        return None
+
+    @staticmethod
+    def _log_dropped(what: str, value: JsonValue) -> None:
+        """Record that the output filter withheld something, without its content."""
+        logger.warning(
+            "The output filter dropped %s of type %s: it has no state keys to "
+            "check against the output schema",
+            what,
+            type(value).__name__,
+        )
 
     def _filter_values(self, payload: dict[str, JsonValue]) -> dict[str, JsonValue]:
         """Drop non-output keys from a ``values`` (full-state) snapshot."""
@@ -136,18 +199,40 @@ class Streamer:
             return payload
         filtered: dict[str, JsonValue] = {}
         for node, update in payload.items():
-            if node.startswith("__") and node.endswith("__"):
-                # Reserved channel (e.g. ``__interrupt__``), not a node delta.
+            if node == _INTERRUPT_KEY or (
+                not self._has_metadata_node and _is_cache_metadata(node, update)
+            ):
+                # Added by LangGraph, not a node delta.
                 filtered[node] = update
-            elif isinstance(update, dict):
-                filtered[node] = {
-                    k: v for k, v in update.items() if self._is_allowed(k)
-                }
             else:
-                # Non-dict node update (rare); pass through unchanged — it
-                # carries no named state keys to leak.
-                filtered[node] = update
+                filtered[node] = self._filter_node_update(node, update)
         return filtered
+
+    def _filter_node_update(self, node: str, update: JsonValue) -> JsonValue:
+        """Filter one node's delta.
+
+        A mapping is filtered by key. Anything else is returned as it is unless
+        the graph hides state. Then a list (a node's several ``Command``s
+        writing one key, or a list-state subgraph's delta) is filtered item by
+        item, mappings by key and anything but ``None`` removed, and any other
+        delta becomes ``None``.
+        """
+        if isinstance(update, dict):
+            return self._filter_values(update)
+        if update is None or not self._hides_state:
+            return update
+        if not isinstance(update, list):
+            self._log_dropped(f"the update of node {node!r}", update)
+            return None
+        items: list[JsonValue] = []
+        for item in update:
+            if isinstance(item, dict):
+                items.append(self._filter_values(item))
+            elif item is None:
+                items.append(item)
+            else:
+                self._log_dropped(f"an item of node {node!r}'s update", item)
+        return items
 
     async def stream(
         self,
@@ -215,10 +300,16 @@ class Streamer:
                         yield event
                 continue
             event_payload = serialize_value(payload)
-            if mode == "values" and isinstance(event_payload, dict):
-                event_payload = self._filter_values(event_payload)
-            elif mode == "updates" and isinstance(event_payload, dict):
-                event_payload = self._filter_updates(event_payload)
+            if mode in ("values", "updates"):
+                if isinstance(event_payload, dict):
+                    event_payload = (
+                        self._filter_values(event_payload)
+                        if mode == "values"
+                        else self._filter_updates(event_payload)
+                    )
+                elif self._hides_state:
+                    self._log_dropped(f"a {mode} event", event_payload)
+                    continue
             yield event_name, event_payload
 
     @staticmethod

@@ -111,8 +111,23 @@ documented.
 | `stream_mode` | `StreamMode \| list` | `["values"]` | Streaming mode(s) — see [Streaming](../concepts/streaming.md). |
 | `multitask_strategy` | enum | `"enqueue"` | Behaviour when the thread is busy (`enqueue`/`reject`/`rollback`/`interrupt`). |
 | `if_not_exists` | enum | `"reject"` | `"create"` to auto-create a missing thread. |
-| `config` / `context` / `metadata` | `dict` | `{}` | Passed through to the graph invocation. |
+| `config` / `context` | `dict` | `{}` | Passed to the graph invocation. |
+| `metadata` | `dict` | `{}` | Stored on the run record. Use `config.metadata` for metadata the graph should see. |
 | `langsmith_tracer` | `LangSmithTracerModel` | `null` | `{project_name, example_id}` — also trace the run into that LangSmith project (Studio sets it). Ignored when tracing is off. |
+
+The thread in the URL and the request's `checkpoint` always win over `config`.
+As on LangGraph server, a top-level `config` key that is not a LangChain config
+key (`my_key`, say) reaches the graph in `config["configurable"]`, overriding a
+key of the same name there; a `thread_id` in either place is ignored. When the
+request's `checkpoint` has a non-empty `checkpoint_id` or `checkpoint_ns`, or a
+`checkpoint_map`, all three are ignored in `config`; otherwise those in `config`
+apply, to the URL's thread. The run's identity is the server's as well: `run_id`
+and `thread_id` in `config.metadata`, and `run_id` in `config.configurable`, are
+replaced with those of the run, as is a top-level `config.run_id`. skeino logs
+the names of the keys it did not use: as a warning when one named another thread
+or checkpoint, otherwise at info level. The run record's `kwargs.config` shows
+`config` as it was sent. A `config.metadata` that is neither an object nor empty
+(`null`, `[]`, `""`) is rejected with `422`.
 
 Provide `input` **or** `command`; if both are sent, `command` takes precedence.
 Some LangGraph Platform options (scheduled runs via `after_seconds`, `webhook`)

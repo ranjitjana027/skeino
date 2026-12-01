@@ -89,6 +89,19 @@ root.mount("/agent", skeino_app)
 For production, prefer an ASGI authentication middleware (or an API gateway in
 front of the process) so every skeino route is covered uniformly.
 
+!!! warning "Do not trust identity values in a run's config"
+    Authentication in front of skeino does not make a request's contents
+    trustworthy. `config`, `context` and `metadata` come from the caller, and
+    skeino passes custom config keys on to your graph, including
+    `langgraph_auth_user`, `langgraph_auth_user_id`,
+    `langgraph_auth_permissions`, `assistant_id` and `graph_id`. A LangGraph
+    server sets these itself; skeino does not. Do not use them for permissions
+    unless your own layer removes or overwrites them on every request, both in
+    `config.configurable` and at the top level of `config`, where a custom key
+    overrides the one in `configurable`. A client's `assistant_id` and
+    `graph_id` also show up in `runtime.server_info`, and its `context` reaches
+    `runtime.context` as sent, so treat identity fields there the same way.
+
 ## CORS
 
 skeino configures CORS from [`SkeinoSettings`](../concepts/configuration.md#cors).
