@@ -5,13 +5,12 @@ Two layers, both over InMemory/SQLite/mongomock:
 * **key sets** — every store returns exactly the :class:`ThreadRow` /
   :class:`RunRow` keys declared next to ``MetadataStoreProtocol``;
 * **behaviour** — one ``Test*StoreContract`` class per backend runs the shared
-  :class:`tests.store_contract.StoreContract`, with that backend's known gaps
-  as strict xfails. Real Postgres and Mongo run the same class in
+  :class:`tests.store_contract.StoreContract`, with any known gaps of that
+  backend as strict xfails. Real Postgres and Mongo run the same class in
   ``tests/api/test_store_contract_backends.py``.
 """
 
 from collections.abc import AsyncIterator
-from typing import ClassVar
 from uuid import uuid4
 
 import pytest
@@ -26,10 +25,7 @@ from skeino.persistence import (
     ThreadRow,
 )
 from skeino.schemas import ThreadSearchRequest
-from tests.store_contract import (
-    MONGO_TIMESTAMP_GAPS,
-    StoreContract,
-)
+from tests.store_contract import StoreContract
 
 THREAD_KEYS = frozenset(ThreadRow.__required_keys__)
 RUN_KEYS = frozenset(RunRow.__required_keys__)
@@ -152,8 +148,6 @@ class TestSqliteStoreContract(StoreContract):
 
 
 class TestMongomockStoreContract(StoreContract):
-    KNOWN_GAPS: ClassVar[dict[str, str]] = MONGO_TIMESTAMP_GAPS
-
     @pytest.fixture
     async def store(
         self, monkeypatch: pytest.MonkeyPatch

@@ -9,6 +9,10 @@ Every implementation returns the same row shapes, declared here as
 contract rather than folklore. Value types are deliberately loose where the
 database drivers differ (``status``, ``metadata``, …) — the contract is the
 key set, not the inner types.
+
+Returned rows are snapshots: mutating one never writes into the store, and a
+later write never changes it. Their timestamps are timezone-aware, and a create
+returns the same values later reads do.
 """
 
 from collections.abc import Collection, Sequence
@@ -94,7 +98,12 @@ class MetadataStoreProtocol(Protocol):
         metadata: dict[str, JsonValue] | None = None,
         mark_state_updated: bool = False,
     ) -> None:
-        """Update mutable metadata for a thread."""
+        """Update mutable metadata for a thread.
+
+        A call with no changes (every field ``None`` and ``mark_state_updated``
+        false) writes nothing: ``updated_at`` stays as it was. An empty mapping
+        is a change: it clears the field.
+        """
         ...
 
     async def release_busy_thread(

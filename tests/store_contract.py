@@ -74,13 +74,6 @@ def _sort_key(value: Any) -> tuple[int, Any]:
     return (0, "") if value is None else (1, str(_norm(value)))
 
 
-MONGO_TIMESTAMP_GAPS = {
-    name: "#135: Mongo returns naive, ms-truncated timestamps"
-    for name in (
-        "test_timestamps_are_timezone_aware",
-        "test_timestamps_round_trip_exactly",
-    )
-}
 POSTGRES_NULL_ORDER_GAPS = {
     f"test_search_sorts_by_every_key[state_updated_at-{order}]": (
         "#138: Postgres sorts NULL state_updated_at as the largest value"
@@ -180,15 +173,26 @@ class StoreContract:
         self, store: MetadataStoreProtocol
     ) -> None:
         thread, created, run = await self._typed_rows(store)
-        for stamp in (
-            thread["created_at"],
-            thread["updated_at"],
-            thread["state_updated_at"],
-            created["created_at"],
-            created["updated_at"],
-            run["created_at"],
-            run["updated_at"],
-        ):
+        tid = str(thread["thread_id"])
+        existing = await store.create_thread(
+            tid, metadata={}, config={}, ttl=None, if_exists="do_nothing"
+        )
+        (searched,) = await store.search_thread_rows(_search())
+        (listed,) = await store.list_run_rows(
+            tid, limit=10, offset=0, status_value=None
+        )
+        await asyncio.sleep(STALE + TICK)
+        (swept,) = await store.fail_stale_runs(
+            stale_after_seconds=STALE, exclude_run_ids=[], error="orphaned"
+        )
+        threads = (thread, existing, searched)
+        stamps = [
+            row[key]  # type: ignore[literal-required]
+            for row in (*threads, created, run, listed, swept)
+            for key in ("created_at", "updated_at")
+        ]
+        stamps += [row["state_updated_at"] for row in threads]
+        for stamp in stamps:
             assert isinstance(stamp, datetime)
             assert stamp.utcoffset() is not None  # timezone-aware
 
@@ -199,15 +203,31 @@ class StoreContract:
         # microsecond — callers echo the create response straight to clients.
         tid, rid = _tid(), _tid()
         thread = await store.create_thread(
-            tid, metadata={}, config={}, ttl=None, if_exists="raise"
+            tid,
+            metadata={"a": 1},
+            config={"c": 1},
+            ttl=ThreadTtlConfig(strategy="delete", ttl=30),
+            if_exists="raise",
         )
-        run = await store.create_run(rid, tid, "agent", {}, {}, "enqueue")
-        stored_thread = await store.fetch_thread_row(tid)
-        stored_run = await store.fetch_run_row(tid, rid)
-        assert stored_thread is not None and stored_run is not None
-        for key in ("created_at", "updated_at"):
-            assert stored_thread[key] == thread[key]
-            assert stored_run[key] == run[key]
+        run = await store.create_run(rid, tid, "agent", {"m": 1}, {"k": 1}, "enqueue")
+        # No ``_norm``: every read returns rows equal to what the creates did.
+        assert await store.fetch_thread_row(tid) == thread
+        assert await store.fetch_run_row(tid, rid) == run
+        assert await store.search_thread_rows(_search()) == [thread]
+        listed = await store.list_run_rows(tid, limit=10, offset=0, status_value=None)
+        assert listed == [run]
+
+    async def test_swept_run_rows_round_trip_exactly(
+        self, store: MetadataStoreProtocol
+    ) -> None:
+        tid, rid = _tid(), _tid()
+        await self._thread(store, tid)
+        await self._run(store, tid, run_id=rid)
+        await asyncio.sleep(STALE + TICK)
+        (swept,) = await store.fail_stale_runs(
+            stale_after_seconds=STALE, exclude_run_ids=[], error="orphaned"
+        )
+        assert await store.fetch_run_row(tid, rid) == swept
 
     async def test_create_thread_with_ttl_records_expiry(
         self, store: MetadataStoreProtocol
@@ -305,6 +325,23 @@ class StoreContract:
         await asyncio.sleep(TICK)
         await store.update_thread(tid)
         assert await self._get(store, tid) == before
+
+    async def test_update_thread_with_empty_mappings_still_writes(
+        self, store: MetadataStoreProtocol
+    ) -> None:
+        # ``{}`` clears a field; only an update with *no* field set is a no-op.
+        tid = _tid()
+        created = await self._thread(store, tid, metadata={"a": 1}, config={"c": 1})
+        await asyncio.sleep(TICK)
+        await store.update_thread(tid, metadata={})
+        cleared = await self._get(store, tid)
+        assert (cleared["metadata"], cleared["config"]) == ({}, {"c": 1})
+        assert cleared["updated_at"] > created["updated_at"]
+        await asyncio.sleep(TICK)
+        await store.update_thread(tid, config={})
+        emptied = await self._get(store, tid)
+        assert emptied["config"] == {}
+        assert emptied["updated_at"] > cleared["updated_at"]
 
     async def test_update_missing_thread_is_a_silent_no_op(
         self, store: MetadataStoreProtocol
@@ -765,3 +802,78 @@ class StoreContract:
         assert again is not None and again_run is not None
         assert again["metadata"] == {"nested": {"values": ["original"]}}
         assert again_run["kwargs"] == {"input": {"items": [2]}}
+
+    async def test_nested_values_of_results_are_isolated(
+        self, store: MetadataStoreProtocol
+    ) -> None:
+        # A copy of the row alone is not enough: nested JSON must be its own too.
+        tid, rid = _tid(), _tid()
+
+        def nested() -> dict[str, Any]:
+            return {"outer": {"inner": [1]}}
+
+        async def thread_results() -> list[ThreadRow]:
+            fetched = await store.fetch_thread_row(tid)
+            assert fetched is not None
+            return [fetched, *await store.search_thread_rows(_search())]
+
+        async def run_results() -> list[RunRow]:
+            fetched = await store.fetch_run_row(tid, rid)
+            assert fetched is not None
+            listed = await store.list_run_rows(
+                tid, limit=10, offset=0, status_value=None
+            )
+            return [fetched, *listed]
+
+        created = await store.create_thread(
+            tid, metadata=nested(), config=nested(), ttl=None, if_exists="raise"
+        )
+        run = await store.create_run(rid, tid, "agent", nested(), nested(), "enqueue")
+        existing = await store.create_thread(
+            tid, metadata={}, config={}, ttl=None, if_exists="do_nothing"
+        )
+        for thread_row in (created, existing, *await thread_results()):
+            thread_row["metadata"]["outer"]["inner"].append("leak")
+            thread_row["config"]["outer"]["inner"].append("leak")
+        for run_row in (run, *await run_results()):
+            run_row["metadata"]["outer"]["inner"].append("leak")
+            run_row["kwargs"]["outer"]["inner"].append("leak")
+
+        for thread_row in await thread_results():
+            assert thread_row["metadata"] == nested()
+            assert thread_row["config"] == nested()
+        for run_row in await run_results():
+            assert run_row["metadata"] == nested()
+            assert run_row["kwargs"] == nested()
+
+    async def test_update_thread_arguments_are_isolated(
+        self, store: MetadataStoreProtocol
+    ) -> None:
+        # Mutating what was passed to an update must not write into the store.
+        tid = _tid()
+        await self._thread(store, tid)
+        original: dict[str, Any] = {"outer": {"inner": [1]}}
+        metadata, config = (copy.deepcopy(original) for _ in range(2))
+        await store.update_thread(tid, metadata=metadata, config=config)
+        for argument in (metadata, config):
+            argument["outer"]["inner"].append("leak")
+        row = await store.fetch_thread_row(tid)
+        assert row is not None
+        assert row["metadata"] == original
+        assert row["config"] == original
+
+    async def test_swept_run_results_are_snapshots(
+        self, store: MetadataStoreProtocol
+    ) -> None:
+        tid, rid = _tid(), _tid()
+        await self._thread(store, tid)
+        await self._run(store, tid, run_id=rid, metadata={"m": {"n": 1}})
+        await asyncio.sleep(STALE + TICK)
+        (swept,) = await store.fail_stale_runs(
+            stale_after_seconds=STALE, exclude_run_ids=[], error="orphaned"
+        )
+        swept["metadata"]["m"]["leak"] = True
+        swept["status"] = "success"
+        stored = await store.fetch_run_row(tid, rid)
+        assert stored is not None
+        assert (stored["status"], stored["metadata"]) == ("error", {"m": {"n": 1}})

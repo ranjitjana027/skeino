@@ -102,7 +102,13 @@ scheme**, and native implementations exist for the durable schemes:
 
 Every implementation returns the same row shapes, declared as the `ThreadRow` /
 `RunRow` TypedDicts next to `MetadataStoreProtocol` in `skeino.persistence` —
-the contract a custom backend must satisfy.
+the contract a custom backend must satisfy. Beyond the shapes:
+
+- returned rows are snapshots: changing one never writes into the store, and a
+  later write never changes a row you already hold;
+- timestamps are timezone-aware, and a create returns the same values later
+  reads do (MongoDB keeps millisecond precision, the others microsecond);
+- a thread update with no fields set changes nothing, `updated_at` included.
 
 !!! warning "No split-brain"
     A durable checkpointer with no native metadata store (e.g. `redis`, or a
