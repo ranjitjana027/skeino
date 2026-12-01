@@ -17,6 +17,9 @@ Plain ``messages`` (the SDK's legacy mode) is accumulated per message id: a
 message) carrying the message so far. When both are requested, the tuple form
 wins, as upstream.
 
+With ``stream_subgraphs``, an event from a subgraph is named ``mode|namespace``
+(tuple ``messages`` events included; the legacy ``messages/*`` ones are not).
+
 State-bearing events (``values`` and ``updates``) are passed through a
 fail-closed output-key filter so internal pipeline fields never leak to clients.
 LangGraph's own reserved channels (``__interrupt__`` and friends) are exempt:
@@ -196,14 +199,18 @@ class Streamer:
         ):
             # ``(namespace, mode, payload)`` with subgraphs, else ``(mode, payload)``.
             mode, payload = chunk[-2], chunk[-1]
+            namespace = chunk[0] if len(chunk) == 3 else ()
+            # A subgraph's event is named ``mode|namespace``; the root's, ``mode``.
+            event_name = "|".join((mode, *namespace))
             if mode == "messages":
                 if as_tuples:
                     message, metadata = payload
                     yield (
-                        "messages",
+                        event_name,
                         [_dump_message(message), serialize_value(metadata)],
                     )
                 else:
+                    # Upstream leaves the legacy events un-namespaced.
                     for event in self._accumulate_message(accumulated, *payload):
                         yield event
                 continue
@@ -212,7 +219,7 @@ class Streamer:
                 event_payload = self._filter_values(event_payload)
             elif mode == "updates" and isinstance(event_payload, dict):
                 event_payload = self._filter_updates(event_payload)
-            yield mode, event_payload
+            yield event_name, event_payload
 
     @staticmethod
     def _accumulate_message(

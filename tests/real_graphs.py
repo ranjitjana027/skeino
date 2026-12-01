@@ -199,6 +199,49 @@ def build_fake_llm(checkpointer: Any) -> Any:
     return graph.compile(checkpointer=checkpointer)
 
 
+def build_subgraph_llm(checkpointer: Any) -> Any:
+    """A chat-model node inside a subgraph, so token chunks carry a namespace."""
+    parent = StateGraph(MessagesState)
+    parent.add_node("inner", build_fake_llm(None))
+    parent.add_edge(START, "inner")
+    return parent.compile(checkpointer=checkpointer)
+
+
+def build_nested_subgraph(checkpointer: Any) -> Any:
+    """``with_subgraph`` nested once more: namespaces two levels deep."""
+    parent = StateGraph(ParentState)
+    parent.add_node("mid", build_with_subgraph(None))
+    parent.add_edge(START, "mid")
+    return parent.compile(checkpointer=checkpointer)
+
+
+def build_subgraph_writer(checkpointer: Any) -> Any:
+    """``writer`` as a subgraph, so ``custom`` events carry a namespace."""
+    parent = StateGraph(MessagesState)
+    parent.add_node("inner", build_writer(None))
+    parent.add_edge(START, "inner")
+    return parent.compile(checkpointer=checkpointer)
+
+
+def build_line_break_node(checkpointer: Any) -> Any:
+    """A subgraph node whose name contains a line break (LangGraph allows it)."""
+    parent = StateGraph(MessagesState)
+    parent.add_node("bad\nevent end", build_echo(None))
+    parent.add_edge(START, "bad\nevent end")
+    return parent.compile(checkpointer=checkpointer)
+
+
+def build_subgraph_typed_output(checkpointer: Any) -> Any:
+    """A ``TypedOutput`` parent around a subgraph that outputs ``internal``.
+
+    So ``internal`` would ride the subgraph's events if they went unfiltered.
+    """
+    parent = StateGraph(StateWithInternal, output_schema=TypedOutput)
+    parent.add_node("inner", _build_with_internal(None, StateWithInternal))
+    parent.add_edge(START, "inner")
+    return parent.compile(checkpointer=checkpointer)
+
+
 class _ToolCallingChatModel(BaseChatModel):
     """Streams one ``search`` tool call in fragments (``GenericFakeChatModel``
     cannot stream a message with empty content)."""
@@ -295,6 +338,11 @@ GRAPHS: dict[str, Callable[[Any], Any]] = {
     "writer": build_writer,
     "interrupting": build_interrupting,
     "with_subgraph": build_with_subgraph,
+    "subgraph_llm": build_subgraph_llm,
+    "nested_subgraph": build_nested_subgraph,
+    "subgraph_writer": build_subgraph_writer,
+    "line_break_node": build_line_break_node,
+    "subgraph_typed_output": build_subgraph_typed_output,
     "fake_llm": build_fake_llm,
     "tool_call": build_tool_call,
     "gated": build_gated,

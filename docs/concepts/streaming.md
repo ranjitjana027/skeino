@@ -201,6 +201,15 @@ two ways:
     (`values`, `updates`) use the leaner message shape described under
     [Serialization](#serialization-on-the-wire).
 
+    With `stream_subgraphs: true`, events from inside a subgraph are named
+    `mode|namespace` (for example `updates|inner:<task_id>`; deeper nesting
+    adds `|`-separated segments, so match on the prefix rather than counting
+    them), while the root graph's events keep the bare mode name. This covers
+    the `messages` events of `messages-tuple`; the `messages/*` events of plain
+    `messages` carry no namespace, as on a LangGraph server. An event whose
+    name would contain a line break (from a node name) fails the run instead of
+    being sent.
+
     For live, low-bandwidth UIs, request incremental modes such as
     `["updates", "custom"]` — you get only each node's new output plus your
     progress events, with no full-history re-send.
@@ -216,6 +225,10 @@ schema declares from `values` and `updates` stream events, run output
 search, history). Other stream modes (`messages`, `custom`, `tasks`, `debug`,
 ...) are passed through unfiltered: they carry what the graph emits, not state
 keys.
+
+With `stream_subgraphs`, a subgraph's `values` and `updates` are filtered by the
+**root** graph's output keys, matched by name: keys that exist only in a
+subgraph's state are not streamed. This is stricter than a LangGraph server.
 
 The state endpoints (`GET /threads/{id}/state` and its checkpoint variants)
 are the exception: as on LangGraph server, they return the raw checkpoint state,

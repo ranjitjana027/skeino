@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from skeino.streaming import (
     STREAM_MAX_RETRIES,
     STREAM_RETRY_BACKOFF_SECS,
@@ -18,6 +20,17 @@ def test_sse_event_shape() -> None:
     data_line = next(line for line in chunk.splitlines() if line.startswith("data: "))
     payload = json.loads(data_line[6:])
     assert payload == {"a": 1}
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r", "\r\n"])
+def test_sse_event_rejects_a_line_break_in_the_event_name(line_break: str) -> None:
+    forged = f"updates{line_break}event: end timeout"
+    with pytest.raises(ValueError, match="line break") as raised:
+        sse_event(forged, {}, 1)
+    # The message reaches the client and drives the retry decision, so it must
+    # not echo the name: "timeout" in it would re-run the graph.
+    assert "timeout" not in str(raised.value)
+    assert not is_retriable_stream_error(raised.value)
 
 
 def test_retry_constants_have_sensible_defaults() -> None:
