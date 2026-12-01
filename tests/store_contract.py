@@ -87,15 +87,6 @@ POSTGRES_NULL_ORDER_GAPS = {
     )
     for order in ("asc", "desc")
 }
-IN_MEMORY_SNAPSHOT_GAPS = {
-    name: "#136: in-memory returns its live rows"
-    for name in (
-        "test_create_results_are_snapshots",
-        "test_do_nothing_create_result_is_a_snapshot",
-        "test_read_results_are_snapshots",
-        "test_run_results_are_snapshots",
-    )
-}
 
 
 class StoreContract:
@@ -742,3 +733,35 @@ class StoreContract:
         assert fetched["status"] == "pending"
         again = await store.fetch_run_row(tid, rid)
         assert again is not None and again["metadata"] == {"m": 1}
+
+    async def test_nested_values_are_isolated_from_writes_and_reads(
+        self, store: MetadataStoreProtocol
+    ) -> None:
+        tid, rid = _tid(), _tid()
+        metadata = {"nested": {"values": ["original"]}}
+        config = {"configurable": {"items": [1]}}
+        kwargs = {"input": {"items": [2]}}
+        await store.create_thread(
+            tid, metadata=metadata, config=config, ttl=None, if_exists="raise"
+        )
+        await store.create_run(rid, tid, "agent", metadata, kwargs, "enqueue")
+        metadata["nested"]["values"].append("changed")
+        config["configurable"]["items"].append(3)
+        kwargs["input"]["items"].append(4)
+        thread = await store.fetch_thread_row(tid)
+        run = await store.fetch_run_row(tid, rid)
+        assert thread is not None and run is not None
+        assert (
+            thread["metadata"]
+            == run["metadata"]
+            == {"nested": {"values": ["original"]}}
+        )
+        assert thread["config"] == {"configurable": {"items": [1]}}
+        assert run["kwargs"] == {"input": {"items": [2]}}
+        thread["metadata"]["nested"]["values"].append("read mutation")
+        run["kwargs"]["input"]["items"].append(5)
+        again = await store.fetch_thread_row(tid)
+        again_run = await store.fetch_run_row(tid, rid)
+        assert again is not None and again_run is not None
+        assert again["metadata"] == {"nested": {"values": ["original"]}}
+        assert again_run["kwargs"] == {"input": {"items": [2]}}
