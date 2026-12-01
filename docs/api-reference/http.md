@@ -131,7 +131,9 @@ dropped, and the run uses its `durability` field.
   request is in `interrupts` on the thread and on its state's tasks, rides the
   `__interrupt__` channel of the run's output (`runs/wait`, `runs/join`) and of
   its `values`/`updates` stream events, and the next run resumes it with
-  `command.resume`.
+  `command.resume`. An interrupt's `value` is whatever JSON value the graph
+  passed to `interrupt()`, returned as is; a value that is not JSON (a UUID, a
+  datetime, a message) is converted as it is in state values.
 - **Run status:** `pending`, `running`, `success`, `error`, `timeout`,
   `interrupted`.
 

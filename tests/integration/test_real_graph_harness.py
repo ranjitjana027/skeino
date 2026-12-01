@@ -181,7 +181,6 @@ def test_interrupting_graph_pauses_then_resumes() -> None:
         assert client.get(f"/threads/{thread_id}").json()["status"] == "idle"
 
 
-@pytest.mark.xfail(strict=True, reason="#121: non-dict interrupt value wrapped")
 def test_interrupt_value_is_passed_through_unwrapped() -> None:
     with real_client("interrupting") as client:
         thread_id = _new_thread(client)
