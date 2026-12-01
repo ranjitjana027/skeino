@@ -16,7 +16,7 @@ operator's chosen database — falling back to ``skeino`` for pathless URIs.
 import asyncio
 import logging
 from collections.abc import Collection, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -28,8 +28,8 @@ from skeino.persistence._common import (
     thread_exists_error,
     thread_reread_error,
     ttl_payload,
-    utcnow,
 )
+from skeino.persistence._common import utcnow as _precise_utcnow
 from skeino.persistence.base import IN_FLIGHT_RUN_STATUSES, RunRow, ThreadRow
 from skeino.persistence.uri import mongo_db_from_uri
 from skeino.schemas import (
@@ -55,9 +55,14 @@ _CREATION_RESERVATION_TTL = timedelta(minutes=1)
 _CREATION_RESERVATION_RENEWAL = timedelta(seconds=20)
 
 
-def _as_utc(value: datetime) -> datetime:
-    """BSON datetimes come back naive (UTC); make them comparable."""
-    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+def utcnow() -> datetime:
+    """Return the current UTC time at BSON's millisecond precision.
+
+    A create returns the row it built, so its timestamps must already be what a
+    later read decodes.
+    """
+    now = _precise_utcnow()
+    return now.replace(microsecond=now.microsecond // 1000 * 1000)
 
 
 class MongoMetadataStore:
@@ -78,7 +83,8 @@ class MongoMetadataStore:
         except ImportError as exc:  # pragma: no cover - optional dependency
             raise missing_extra("metadata store", "mongodb") from exc
 
-        self._client = motor.motor_asyncio.AsyncIOMotorClient(self._uri)
+        # ``tz_aware``: BSON dates otherwise decode as naive datetimes.
+        self._client = motor.motor_asyncio.AsyncIOMotorClient(self._uri, tz_aware=True)
         db = self._client[self._db_name]
         self._threads = db["app_threads"]
         self._runs = db["app_runs"]
@@ -209,7 +215,7 @@ class MongoMetadataStore:
             return False
         creating: dict[str, datetime] = doc.get("creating") or {}
         expired = utcnow() - _CREATION_RESERVATION_TTL
-        if any(_as_utc(reserved) > expired for reserved in creating.values()):
+        if any(reserved > expired for reserved in creating.values()):
             return False
         in_flight = await self._runs.find_one(
             {

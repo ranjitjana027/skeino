@@ -247,6 +247,16 @@ def test_patch_replaces_metadata_and_bumps_updated_at(client: TestClient) -> Non
     assert patched["updated_at"] > thread["updated_at"]
 
 
+def test_patch_with_empty_body_keeps_updated_at(client: TestClient) -> None:
+    thread = _thread(client, metadata={"a": 1})
+    url = f"/threads/{thread['thread_id']}"
+    response = client.patch(url, json={})
+    assert response.status_code == 200
+    for body in (response.json(), client.get(url).json()):
+        assert body["updated_at"] == thread["updated_at"]
+        assert body["metadata"] == thread["metadata"]
+
+
 @pytest.mark.xfail(strict=True, reason="#114: PATCH replaces instead of merging")
 def test_patch_merges_metadata(client: TestClient) -> None:
     thread_id = _thread(client, metadata={"a": 1, "b": 1})["thread_id"]

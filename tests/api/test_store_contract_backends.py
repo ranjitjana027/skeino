@@ -20,11 +20,7 @@ from skeino.persistence import (
     MongoMetadataStore,
 )
 from tests.api.conftest import MONGODB_URI, POSTGRES_URI
-from tests.store_contract import (
-    MONGO_TIMESTAMP_GAPS,
-    POSTGRES_NULL_ORDER_GAPS,
-    StoreContract,
-)
+from tests.store_contract import POSTGRES_NULL_ORDER_GAPS, StoreContract
 
 
 class TestPostgresStoreContract(StoreContract):
@@ -46,8 +42,6 @@ class TestPostgresStoreContract(StoreContract):
 
 
 class TestMongoStoreContract(StoreContract):
-    KNOWN_GAPS: ClassVar[dict[str, str]] = MONGO_TIMESTAMP_GAPS
-
     @pytest.fixture
     async def store(self) -> AsyncIterator[MetadataStoreProtocol]:
         db_name = f"skeino_contract_{uuid4().hex}"

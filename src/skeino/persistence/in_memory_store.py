@@ -86,13 +86,16 @@ class InMemoryMetadataStore:
         row = self._threads.get(thread_id)
         if row is None:
             return
+        # Copy before the first write: a value that fails to copy must leave
+        # the row untouched.
+        config, metadata = deepcopy(config), deepcopy(metadata)
         row["updated_at"] = utcnow()
         if status_value is not None:
             row["status"] = status_value
         if config is not None:
-            row["config"] = deepcopy(config)
+            row["config"] = config
         if metadata is not None:
-            row["metadata"] = deepcopy(metadata)
+            row["metadata"] = metadata
         if mark_state_updated:
             row["state_updated_at"] = utcnow()
 

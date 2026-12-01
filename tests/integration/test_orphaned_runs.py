@@ -28,8 +28,8 @@ from langgraph.types import Interrupt
 from mongomock_motor import AsyncMongoMockClient
 
 from skeino import SkeinoSettings, create_app
-from skeino.persistence import MongoMetadataStore
-from skeino.schemas import RunCreateRequest
+from skeino.persistence import InMemoryMetadataStore, MongoMetadataStore, ThreadRow
+from skeino.schemas import RunCreateRequest, ThreadSearchRequest
 from tests.conftest import FakeGraph, build_test_app
 
 HEARTBEAT = 0.05
@@ -498,11 +498,11 @@ async def test_stuck_thread_release_spares_a_thread_with_a_run_in_flight(
         assert (await store.fetch_thread_row(thread_id))["status"] == "busy"
 
 
-async def test_stuck_thread_release_reads_mongos_naive_timestamps(
+async def test_stuck_thread_release_reads_mongos_timestamps(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Mongo hands timestamps back naive (UTC): the release must still compare
-    # them with its aware cutoff instead of raising and stranding every thread.
+    # The release compares Mongo-read timestamps with its aware cutoff: it must
+    # not raise and strand every thread.
     import motor.motor_asyncio
 
     monkeypatch.setattr(motor.motor_asyncio, "AsyncIOMotorClient", AsyncMongoMockClient)
@@ -538,8 +538,8 @@ async def test_stuck_thread_release_reads_mongos_naive_timestamps(
                         }
                     },
                 )
-            # The premise: this backend really returns naive timestamps.
-            assert (await store.fetch_thread_row(stuck))["updated_at"].tzinfo is None
+            read_back = await store.fetch_thread_row(stuck)
+            assert read_back["updated_at"].utcoffset() == timedelta(0)
 
             await ops.fail_orphaned_runs(stale_after_seconds=30)
 
@@ -549,6 +549,52 @@ async def test_stuck_thread_release_reads_mongos_naive_timestamps(
             assert (await store.fetch_thread_row(fresh))["status"] == "busy"
     finally:
         await store.aclose()
+
+
+class _NaiveTimestampStore(InMemoryMetadataStore):
+    """A non-conforming custom store: its ``updated_at`` is naive UTC."""
+
+    async def search_thread_rows(self, request: ThreadSearchRequest) -> list[ThreadRow]:
+        rows = await super().search_thread_rows(request)
+        for row in rows:
+            row["updated_at"] = row["updated_at"].replace(tzinfo=None)
+        return rows
+
+
+async def test_stuck_thread_release_tolerates_a_store_with_naive_timestamps() -> None:
+    # The protocol requires aware timestamps, but a custom store that returns
+    # naive ones must not make the release raise and strand every thread.
+    store = _NaiveTimestampStore()
+    app, _graph = build_test_app(orphaned_run_timeout_seconds=None)
+    async with app.router.lifespan_context(app):
+        ops = app.state.skeino.run_ops
+        ops._metadata_store = store
+        stuck, fresh = str(uuid4()), str(uuid4())
+        for thread_id, age_seconds in ((stuck, 60), (fresh, 0)):
+            await store.create_thread(
+                thread_id, metadata={}, config={}, ttl=None, if_exists="raise"
+            )
+            run_id = str(uuid4())
+            await store.create_run(
+                run_id,
+                thread_id,
+                "agent",
+                metadata={},
+                kwargs={},
+                multitask_strategy="enqueue",
+            )
+            await store.update_run_status(run_id, "success")
+            await store.update_thread(thread_id, status_value="busy")
+            store._threads[thread_id]["updated_at"] -= timedelta(seconds=age_seconds)
+        (read_back, _) = await store.search_thread_rows(
+            ThreadSearchRequest(limit=2, offset=0)
+        )
+        assert read_back["updated_at"].tzinfo is None  # the premise
+
+        await ops.fail_orphaned_runs(stale_after_seconds=30)
+
+        assert (await store.fetch_thread_row(stuck))["status"] == "idle"
+        assert (await store.fetch_thread_row(fresh))["status"] == "busy"
 
 
 async def test_sqlite_sweep_queries_use_an_index(tmp_path: Path) -> None:

@@ -149,7 +149,11 @@ def _terminal_event_for_row(run_id: str, row: _Outcome) -> tuple[str, dict[str, 
 
 
 def _as_utc(value: datetime) -> datetime:
-    """Read a store timestamp as aware UTC (some drivers return naive UTC)."""
+    """Read a store timestamp as aware UTC.
+
+    ``MetadataStoreProtocol`` stores return aware timestamps; this tolerates a
+    non-conforming custom store that returns naive UTC ones.
+    """
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
