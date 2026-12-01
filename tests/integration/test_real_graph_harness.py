@@ -154,7 +154,6 @@ def test_writer_graph_streams_dict_custom_event() -> None:
         assert {"progress": 50} in custom
 
 
-@pytest.mark.xfail(strict=True, reason="#113: non-dict stream payloads dropped")
 def test_writer_graph_streams_non_dict_custom_event() -> None:
     with real_client("writer") as client:
         body = client.post(

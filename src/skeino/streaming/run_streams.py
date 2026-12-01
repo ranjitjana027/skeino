@@ -123,7 +123,7 @@ class RunEventStream:
         """Number of subscribers currently attached (live, not yet drained)."""
         return len(self._subscribers)
 
-    def publish(self, event: str, data: dict[str, JsonValue]) -> StreamEvent:
+    def publish(self, event: str, data: JsonValue) -> StreamEvent:
         """Assign the next id to an event and deliver it to every subscriber."""
         if self.closed:
             raise RuntimeError(f"Run {self.run_id} event stream is already closed.")

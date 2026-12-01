@@ -179,8 +179,27 @@ two ways:
 
     - `values` — the full state snapshot after every super-step.
     - `updates` — per-node deltas (`{node: {state_key: value}}`).
-    - `custom` — arbitrary data your graph emits via `get_stream_writer()`; the
+    - `custom` — arbitrary data your graph emits via `get_stream_writer()`,
+      forwarded whatever its type (an object, a string, a number); the
       canonical way to surface pipeline progress (e.g. status lines).
+    - `messages-tuple` — LLM tokens as they stream: each chunk is sent as a
+      `messages` event whose data is `[message_chunk, metadata]` (`metadata`
+      carries `langgraph_node` and friends). This is what the JS `useStream`
+      client requests, alongside `values` and `custom`.
+    - `messages` — the SDK's older message mode, accumulated per message id:
+      `messages/metadata` (`{message_id: {metadata}}`) once, before a
+      message's first event; then `messages/partial` with the message so far
+      for each streamed chunk, or `messages/complete` for a message a node
+      returned whole. Each carries a one-element list. If both `messages`
+      and `messages-tuple` are requested, only the tuple form is sent, as on
+      a LangGraph server.
+
+    Message events carry each message in full, as LangChain dumps it
+    (`model_dump()`: `type`, `content`, `tool_call_chunks`,
+    `additional_kwargs`, `response_metadata`, ...), so a client can rebuild a
+    streamed tool call from its raw argument fragments. State events
+    (`values`, `updates`) use the leaner message shape described under
+    [Serialization](#serialization-on-the-wire).
 
     For live, low-bandwidth UIs, request incremental modes such as
     `["updates", "custom"]` — you get only each node's new output plus your
@@ -246,7 +265,9 @@ are stringified, and arbitrary objects fall back to their public attributes.
 | `metadata` | first, always | `{run_id, thread_id, run}` |
 | `values` | `values` mode | full state snapshot `{messages: [...], ...}` per super-step |
 | `events` | `events` mode | raw LangGraph v2 event |
-| `updates` / `messages` / `messages-tuple` / `tasks` / `checkpoints` / `debug` / `custom` | matching mode | LangGraph chunk for that mode (`updates` deltas are output-key filtered) |
+| `messages` | `messages-tuple` mode | `[message_chunk, metadata]` per LLM token chunk |
+| `messages/metadata`, `messages/partial`, `messages/complete` | `messages` mode | `{message_id: {metadata}}` once per message, then `[message_so_far]` |
+| `updates` / `tasks` / `checkpoints` / `debug` / `custom` | matching mode | LangGraph chunk for that mode, any JSON value (`updates` deltas are output-key filtered) |
 | `end` | terminal, success / cancelled | `{run_id, status: "success", usage: {total_tokens}}`, or `{run_id, status: "interrupted"}`; `usage` is omitted when the event reports an outcome saved before the run's own finish |
 | `error` | terminal, failure | `{detail, run_id}`; a subscriber that fell behind and cannot be caught up from retained history gets `{code: "subscriber_overflow", detail, run_id}` with no `id` |
 

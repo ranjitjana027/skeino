@@ -5,8 +5,17 @@
 * ``["events"]`` — proxy ``graph.astream_events`` (LangGraph v2 events).
 * anything else — straight ``graph.astream`` with the requested modes, faithful
   to a real LangGraph server: ``values`` = full state per super-step,
-  ``updates`` = per-node deltas, ``messages``/``messages-tuple`` = message
-  chunks, ``custom`` = graph-emitted writer events.
+  ``updates`` = per-node deltas, ``custom`` = graph-emitted writer events
+  (forwarded whatever their type).
+
+Message streaming follows the upstream server (``langgraph_api/stream.py``):
+``messages-tuple`` is not a LangGraph mode, so it is requested as ``messages``
+and each ``(message_chunk, metadata)`` pair is sent as a ``messages`` event.
+Plain ``messages`` (the SDK's legacy mode) is accumulated per message id: a
+``messages/metadata`` event on a message's first chunk, then
+``messages/partial`` (streamed chunks) or ``messages/complete`` (a whole
+message) carrying the message so far. When both are requested, the tuple form
+wins, as upstream.
 
 State-bearing events (``values`` and ``updates``) are passed through a
 fail-closed output-key filter so internal pipeline fields never leak to clients.
@@ -21,6 +30,11 @@ locals of the async generator.
 import logging
 from typing import Any, AsyncIterator
 
+from langchain_core.messages import (
+    BaseMessage,
+    BaseMessageChunk,
+    message_chunk_to_message,
+)
 from pydantic import RootModel
 
 from skeino.schemas import JsonValue, RunCreateRequest
@@ -31,6 +45,17 @@ from skeino.serialization import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _dump_message(message: BaseMessage) -> JsonValue:
+    """Dump a message as upstream sends it on message events (``model_dump()``).
+
+    Lossless, unlike the display serializer used for state: a streamed tool
+    call is rebuilt client-side from ``tool_call_chunks`` (raw argument
+    fragments, their index, and no id on continuation chunks), which that
+    serializer drops.
+    """
+    return serialize_value(message.model_dump())
 
 
 class Streamer:
@@ -127,8 +152,12 @@ class Streamer:
         config: dict[str, Any],
         request: RunCreateRequest,
         stream_modes: list[str],
-    ) -> AsyncIterator[tuple[str, dict[str, JsonValue]]]:
-        """Yield ``(event_name, payload)`` tuples for one streaming run."""
+    ) -> AsyncIterator[tuple[str, JsonValue]]:
+        """Yield ``(event_name, payload)`` tuples for one streaming run.
+
+        Payloads are any JSON value: ``custom`` writes and message events need
+        not be objects.
+        """
         if stream_modes == ["events"]:
             async for event in self._graph.astream_events(
                 runnable_input,
@@ -141,28 +170,80 @@ class Streamer:
                 yield "events", serialize_mapping(event)
             return
 
+        # ``messages-tuple`` is the server's name for LangGraph's ``messages``.
+        graph_modes = list(
+            dict.fromkeys(
+                "messages" if mode == "messages-tuple" else mode
+                for mode in stream_modes
+            )
+        )
+        as_tuples = "messages-tuple" in stream_modes
+        # Plain ``messages`` mode: each message accumulated so far, by id.
+        accumulated: dict[str | None, BaseMessage] = {}
+
         async for chunk in self._graph.astream(
             runnable_input,
             config,
             context=normalize_input_payload(request.context),
-            stream_mode=stream_modes if len(stream_modes) > 1 else stream_modes[0],
+            # Always a list, so every chunk is tagged with its mode; a single
+            # mode as a string would yield bare payloads, and a
+            # ``(message, metadata)`` pair would be misread as ``(mode, data)``.
+            stream_mode=graph_modes,
             interrupt_before=request.interrupt_before,
             interrupt_after=request.interrupt_after,
             durability=request.durability,
             subgraphs=request.stream_subgraphs,
         ):
-            if isinstance(chunk, tuple) and len(chunk) == 3:
-                event_name = str(chunk[1])
-                event_payload = serialize_value(chunk[2])
-            elif isinstance(chunk, tuple) and len(chunk) == 2:
-                event_name = str(chunk[0])
-                event_payload = serialize_value(chunk[1])
-            else:
-                event_name = stream_modes[0]
-                event_payload = serialize_value(chunk)
-            if isinstance(event_payload, dict):
-                if event_name == "values":
-                    event_payload = self._filter_values(event_payload)
-                elif event_name == "updates":
-                    event_payload = self._filter_updates(event_payload)
-                yield event_name, event_payload
+            # ``(namespace, mode, payload)`` with subgraphs, else ``(mode, payload)``.
+            mode, payload = chunk[-2], chunk[-1]
+            if mode == "messages":
+                if as_tuples:
+                    message, metadata = payload
+                    yield (
+                        "messages",
+                        [_dump_message(message), serialize_value(metadata)],
+                    )
+                else:
+                    for event in self._accumulate_message(accumulated, *payload):
+                        yield event
+                continue
+            event_payload = serialize_value(payload)
+            if mode == "values" and isinstance(event_payload, dict):
+                event_payload = self._filter_values(event_payload)
+            elif mode == "updates" and isinstance(event_payload, dict):
+                event_payload = self._filter_updates(event_payload)
+            yield mode, event_payload
+
+    @staticmethod
+    def _accumulate_message(
+        accumulated: dict[str | None, BaseMessage],
+        message: BaseMessage,
+        metadata: dict[str, Any],
+    ) -> list[tuple[str, JsonValue]]:
+        """Events for one ``messages``-mode chunk, upstream's legacy v1 shape."""
+        events: list[tuple[str, JsonValue]] = []
+        previous = accumulated.get(message.id)
+        if previous is None:
+            events.append(
+                (
+                    "messages/metadata",
+                    {str(message.id): {"metadata": serialize_value(metadata)}},
+                )
+            )
+            accumulated[message.id] = message
+        elif isinstance(previous, BaseMessageChunk) and isinstance(
+            message, BaseMessageChunk
+        ):
+            accumulated[message.id] = previous + message
+        else:
+            # A whole message under an id already seen replaces it: adding two
+            # whole messages would build a prompt template, not a message.
+            accumulated[message.id] = message
+        name = (
+            "messages/partial"
+            if isinstance(message, BaseMessageChunk)
+            else "messages/complete"
+        )
+        whole = message_chunk_to_message(accumulated[message.id])
+        events.append((name, [_dump_message(whole)]))
+        return events

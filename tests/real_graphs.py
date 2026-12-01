@@ -22,8 +22,10 @@ from contextlib import contextmanager
 from typing import Annotated, Any, TypedDict
 
 from fastapi.testclient import TestClient
+from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, AnyMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, AnyMessage
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langgraph.config import get_stream_writer
 from langgraph.func import entrypoint
 from langgraph.graph import START, StateGraph
@@ -36,6 +38,10 @@ from skeino import SkeinoSettings, create_app
 ASSISTANT_ID = "agent"
 FAKE_LLM_REPLY = "the quick brown fox"
 INTERNAL_VALUE = "internal-pipeline-detail"
+# A tool call streamed in fragments, as providers do: the first chunk names the
+# call, later ones carry only argument text (no id, no name) and its index.
+TOOL_CALL_ID = "call_1"
+TOOL_CALL_ARG_FRAGMENTS = ('{"q": ', '"fox"}')
 FAILURE_MESSAGE = "graph exploded"
 GATE_TIMEOUT_SECONDS = 5.0
 
@@ -193,6 +199,56 @@ def build_fake_llm(checkpointer: Any) -> Any:
     return graph.compile(checkpointer=checkpointer)
 
 
+class _ToolCallingChatModel(BaseChatModel):
+    """Streams one ``search`` tool call in fragments (``GenericFakeChatModel``
+    cannot stream a message with empty content)."""
+
+    @property
+    def _llm_type(self) -> str:
+        return "tool-calling-fake"
+
+    def _chunks(self) -> Iterator[ChatGenerationChunk]:
+        for index, args in enumerate(TOOL_CALL_ARG_FRAGMENTS):
+            first = index == 0
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(
+                    content="",
+                    tool_call_chunks=[
+                        {
+                            "name": "search" if first else None,
+                            "args": args,
+                            "id": TOOL_CALL_ID if first else None,
+                            "index": 0,
+                        }
+                    ],
+                )
+            )
+
+    def _stream(self, *args: Any, **kwargs: Any) -> Iterator[ChatGenerationChunk]:
+        yield from self._chunks()
+
+    def _generate(self, *args: Any, **kwargs: Any) -> ChatResult:
+        merged = None
+        for chunk in self._chunks():
+            merged = chunk if merged is None else merged + chunk
+        assert merged is not None
+        message = AIMessage(**merged.message.model_dump(exclude={"type"}))
+        return ChatResult(generations=[ChatGeneration(message=message)])
+
+
+def build_tool_call(checkpointer: Any) -> Any:
+    """A chat-model node whose reply is a streamed tool call."""
+    model = _ToolCallingChatModel()
+
+    def call_model(state: MessagesState) -> dict[str, Any]:
+        return {"messages": [model.invoke(state["messages"])]}
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("call_model", call_model)
+    graph.add_edge(START, "call_model")
+    return graph.compile(checkpointer=checkpointer)
+
+
 def build_entrypoint(checkpointer: Any) -> Any:
     """Functional-API graph: its output is the return value, not state keys."""
 
@@ -240,6 +296,7 @@ GRAPHS: dict[str, Callable[[Any], Any]] = {
     "interrupting": build_interrupting,
     "with_subgraph": build_with_subgraph,
     "fake_llm": build_fake_llm,
+    "tool_call": build_tool_call,
     "gated": build_gated,
     "failing": build_failing,
     "entrypoint": build_entrypoint,
