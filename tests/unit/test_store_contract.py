@@ -27,7 +27,6 @@ from skeino.persistence import (
 )
 from skeino.schemas import ThreadSearchRequest
 from tests.store_contract import (
-    IN_MEMORY_SNAPSHOT_GAPS,
     MONGO_TIMESTAMP_GAPS,
     StoreContract,
 )
@@ -134,11 +133,6 @@ async def test_delete_run_removes_only_the_target(
 
 
 class TestInMemoryStoreContract(StoreContract):
-    KNOWN_GAPS: ClassVar[dict[str, str]] = {
-        **IN_MEMORY_SNAPSHOT_GAPS,
-        "test_empty_update_changes_nothing": "#136: empty update bumps updated_at",
-    }
-
     @pytest.fixture
     async def store(self) -> AsyncIterator[MetadataStoreProtocol]:
         memory_store = InMemoryMetadataStore()

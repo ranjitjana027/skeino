@@ -6,6 +6,7 @@ runs, and any deployment where durability is not required.
 """
 
 from collections.abc import Collection, Sequence
+from copy import deepcopy
 from datetime import timedelta
 
 from skeino.persistence._common import (
@@ -42,7 +43,7 @@ class InMemoryMetadataStore:
 
     async def fetch_thread_row(self, thread_id: str) -> ThreadRow | None:
         """Return the stored row for ``thread_id`` (or None)."""
-        return self._threads.get(thread_id)
+        return deepcopy(self._threads.get(thread_id))
 
     async def create_thread(
         self,
@@ -56,14 +57,14 @@ class InMemoryMetadataStore:
         """Insert a thread row and return it."""
         if thread_id in self._threads:
             if if_exists == "do_nothing":
-                return self._threads[thread_id]
+                return deepcopy(self._threads[thread_id])
             raise thread_exists_error(thread_id)
         now = utcnow()
         row = new_thread_row(
             thread_id, now, metadata=metadata, config=config, ttl=ttl_payload(ttl, now)
         )
-        self._threads[thread_id] = row
-        return row
+        self._threads[thread_id] = deepcopy(row)
+        return deepcopy(row)
 
     async def update_thread(
         self,
@@ -74,7 +75,14 @@ class InMemoryMetadataStore:
         metadata: dict[str, JsonValue] | None = None,
         mark_state_updated: bool = False,
     ) -> None:
-        """Update mutable thread fields."""
+        """Update mutable thread fields, leaving an empty update unchanged."""
+        if (
+            status_value is None
+            and config is None
+            and metadata is None
+            and not mark_state_updated
+        ):
+            return
         row = self._threads.get(thread_id)
         if row is None:
             return
@@ -82,9 +90,9 @@ class InMemoryMetadataStore:
         if status_value is not None:
             row["status"] = status_value
         if config is not None:
-            row["config"] = dict(config)
+            row["config"] = deepcopy(config)
         if metadata is not None:
-            row["metadata"] = dict(metadata)
+            row["metadata"] = deepcopy(metadata)
         if mark_state_updated:
             row["state_updated_at"] = utcnow()
 
@@ -129,7 +137,7 @@ class InMemoryMetadataStore:
             key=lambda r: (r[sort_by] is not None, r[sort_by]),  # type: ignore[literal-required]
             reverse=(request.sort_order != "asc"),
         )
-        return rows[request.offset : request.offset + request.limit]
+        return deepcopy(rows[request.offset : request.offset + request.limit])
 
     async def delete_thread(self, thread_id: str) -> None:
         """Delete a thread and its run rows."""
@@ -159,8 +167,8 @@ class InMemoryMetadataStore:
             kwargs=kwargs,
             multitask_strategy=multitask_strategy,
         )
-        self._runs[run_id] = row
-        return row
+        self._runs[run_id] = deepcopy(row)
+        return deepcopy(row)
 
     async def update_run_status(
         self,
@@ -186,7 +194,7 @@ class InMemoryMetadataStore:
         row = self._runs.get(run_id)
         if row is None or str(row["thread_id"]) != thread_id:
             return None
-        return row
+        return deepcopy(row)
 
     async def list_run_rows(
         self,
@@ -201,7 +209,7 @@ class InMemoryMetadataStore:
         if status_value is not None:
             rows = [r for r in rows if r["status"] == status_value]
         rows.sort(key=lambda r: r["created_at"], reverse=True)
-        return rows[offset : offset + limit]
+        return deepcopy(rows[offset : offset + limit])
 
     async def delete_run(self, thread_id: str, run_id: str) -> None:
         """Delete a run row scoped to ``thread_id``."""
@@ -238,5 +246,5 @@ class InMemoryMetadataStore:
                 row["status"] = "error"
                 row["error"] = error
                 row["updated_at"] = now
-                failed.append(dict(row))  # type: ignore[arg-type]
+                failed.append(deepcopy(row))
         return failed
