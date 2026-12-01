@@ -117,6 +117,12 @@ documented.
 Provide `input` **or** `command`; if both are sent, `command` takes precedence.
 Some LangGraph Platform options (scheduled runs via `after_seconds`, `webhook`)
 are accepted by the schema but rejected at runtime as out of scope for v1.
+Config keys starting with `__pregel`, at the top level of `config` or in
+`config.configurable`, are reserved for LangGraph's execution internals. A run
+request carrying one, or whose `config.configurable` is not an object, is
+rejected with `422` before anything is created or run (a whole batch included).
+The exception is `__pregel_durability`, which `RemoteGraph` forwards: it is
+dropped, and the run uses its `durability` field.
 
 ## Status values
 

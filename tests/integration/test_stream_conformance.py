@@ -9,8 +9,6 @@ The contract is the upstream LangGraph server's SSE protocol (what
   delivered as ``messages``; subgraph events as ``mode|namespace``);
 * payloads have the mode's shape; ``values``/``updates`` honour the graph's
   ``output_schema`` while ``__interrupt__`` always passes through.
-
-Known gaps are strict xfails tied to their issues (#123, #124).
 """
 
 from __future__ import annotations
@@ -25,19 +23,15 @@ from tests.real_graphs import (
     FAKE_LLM_REPLY,
     TOOL_CALL_ARG_FRAGMENTS,
     TOOL_CALL_ID,
+    gate,
     parse_sse,
     real_client,
     user_input,
+    wait_until_gated,
 )
 
 Events = list[tuple[str, Any]]
 
-XFAIL_123 = pytest.mark.xfail(
-    strict=True, reason="#123: subgraph event names are tuple reprs"
-)
-XFAIL_124 = pytest.mark.xfail(
-    strict=True, reason="#124: interrupt invisible without updates/values"
-)
 
 # Event names each requested mode may produce (upstream langgraph_api/stream.py).
 MODE_EVENTS: dict[str, set[str]] = {
@@ -75,12 +69,6 @@ def _names(events: Events) -> list[str]:
 
 def _data(events: Events, name: str) -> list[Any]:
     return [data for event, data in events if event == name]
-
-
-def _mode_params(broken: set[str], mark: pytest.MarkDecorator) -> list[Any]:
-    return [
-        pytest.param(mode, marks=mark) if mode in broken else mode for mode in ALL_MODES
-    ]
 
 
 # --- framing ---------------------------------------------------------------
@@ -309,15 +297,6 @@ def test_interrupt_passes_through_state_events(mode: str) -> None:
     assert thread["status"] == "interrupted"
 
 
-@XFAIL_124
-@pytest.mark.parametrize("mode", ["messages-tuple", "custom"])
-def test_interrupt_is_visible_without_state_modes(mode: str) -> None:
-    with real_client("interrupting") as client:
-        events = _stream(client, [mode])
-    updates = _data(events, "updates")
-    assert any("__interrupt__" in u for u in updates)
-
-
 # --- subgraphs (#123) ------------------------------------------------------
 
 
@@ -328,12 +307,222 @@ def test_subgraph_updates_are_streamed() -> None:
     assert "inner saw: hi" in str(events)
 
 
-@XFAIL_123
 def test_subgraph_events_are_named_mode_pipe_namespace() -> None:
     with real_client("with_subgraph") as client:
         names = _names(_stream(client, ["updates"], stream_subgraphs=True))[1:-1]
-    assert "updates" in names
-    assert any(n.startswith("updates|inner:") for n in names)
+    assert "updates" in names  # root events keep the bare mode name
+    (nested,) = [n for n in names if n != "updates"]
+    assert nested.startswith("updates|inner:")
+
+
+def test_subgraph_namespace_is_kept_with_multiple_modes() -> None:
+    with real_client("with_subgraph") as client:
+        names = _names(_stream(client, ["updates", "values"], stream_subgraphs=True))[
+            1:-1
+        ]
+    assert {n.partition("|")[0] for n in names} == {"updates", "values"}
+    for mode in ("updates", "values"):
+        assert mode in names
+        assert any(n.startswith(f"{mode}|inner:") for n in names), names
+
+
+def test_subgraph_message_tuples_are_named_with_the_namespace() -> None:
+    with real_client("subgraph_llm") as client:
+        events = _stream(client, ["messages-tuple"], stream_subgraphs=True)
+    chunks = [(n, d) for n, d in events if n.startswith("messages")]
+    assert chunks
+    assert all(n.startswith("messages|inner:") for n, _ in chunks), _names(events)
+    assert "".join(d[0]["content"] for _, d in chunks) == FAKE_LLM_REPLY
+
+
+def test_subgraph_legacy_message_events_carry_no_namespace() -> None:
+    """Upstream namespaces tuple ``messages`` events, not the legacy ones."""
+    with real_client("subgraph_llm") as client:
+        names = set(_names(_stream(client, ["messages"], stream_subgraphs=True)))
+    assert names == {"metadata", "messages/metadata", "messages/partial", "end"}
+
+
+@pytest.mark.parametrize("mode", ["values", "updates"])
+def test_subgraph_events_honour_the_output_schema_filter(mode: str) -> None:
+    with real_client("subgraph_typed_output") as client:
+        events = _stream(client, [mode], stream_subgraphs=True)
+    nested = [d for n, d in events if n.startswith(f"{mode}|inner:")]
+    assert "echo: hi" in str(nested)  # subgraph events did arrive
+    assert "internal" not in str(events)
+
+
+def test_subgraph_events_are_not_streamed_by_default() -> None:
+    with real_client("with_subgraph") as client:
+        names = set(_names(_stream(client, ["updates", "values"])))
+    assert names == {"metadata", "updates", "values", "end"}
+
+
+def test_nested_subgraph_events_carry_every_namespace_level() -> None:
+    with real_client("nested_subgraph") as client:
+        names = _names(_stream(client, ["updates"], stream_subgraphs=True))
+    segments = [n.split("|") for n in names if "|" in n]
+    paths = {tuple(part.partition(":")[0] for part in s) for s in segments}
+    assert paths == {("updates", "mid"), ("updates", "mid", "inner")}
+
+
+def test_subgraph_custom_events_are_named_with_the_namespace() -> None:
+    with real_client("subgraph_writer") as client:
+        events = _stream(client, ["custom"], stream_subgraphs=True)[1:-1]
+    assert all(n.startswith("custom|inner:") for n, _ in events), _names(events)
+    assert [d for _, d in events] == [{"progress": 50}, "plain-text-progress"]
+
+
+# --- event-name safety ------------------------------------------------------
+
+# Reserved LangGraph config that would let a client choose subgraph namespaces,
+# and with them the text of the SSE ``event:`` line.
+INJECTING_CONFIG = {
+    "configurable": {
+        "checkpoint_ns": 'x\nevent: end\ndata: {"forged":true}\n\nevent: z',
+        "__pregel_task_id": "t",
+    }
+}
+
+
+RUN_PATHS = [
+    "/threads/{thread_id}/runs",
+    "/threads/{thread_id}/runs/stream",
+    "/threads/{thread_id}/runs/wait",
+    "/runs",
+    "/runs/stream",
+    "/runs/wait",
+    "/runs/batch",
+]
+
+_RESERVED = INJECTING_CONFIG["configurable"]
+# Every shape that ends up in the graph's ``configurable``.
+RESERVED_SHAPES: dict[str, dict[str, Any]] = {
+    "configurable-object": INJECTING_CONFIG,
+    # LangGraph folds unknown top-level config keys into ``configurable``.
+    "top-level": dict(_RESERVED),
+    "mixed": {
+        "__pregel_task_id": "t",
+        "configurable": {"checkpoint_ns": _RESERVED["checkpoint_ns"]},
+    },
+    # ``dict()`` accepts a list of pairs.
+    "list-of-pairs": {"configurable": [list(item) for item in _RESERVED.items()]},
+}
+
+
+def _run_body(config: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    return {
+        "assistant_id": ASSISTANT_ID,
+        "input": user_input(),
+        "config": config,
+        **extra,
+    }
+
+
+@pytest.mark.parametrize("shape", list(RESERVED_SHAPES))
+@pytest.mark.parametrize("path", RUN_PATHS)
+def test_reserved_langgraph_config_keys_are_rejected(path: str, shape: str) -> None:
+    with real_client("with_subgraph") as client:
+        thread_id = client.post("/threads", json={}).json()["thread_id"]
+        payload: Any = _run_body(RESERVED_SHAPES[shape])
+        if path == "/runs/batch":
+            payload = [payload]
+        response = client.post(path.format(thread_id=thread_id), json=payload)
+        runs = client.get(f"/threads/{thread_id}/runs").json()
+    assert response.status_code == 422, response.text
+    assert runs == []
+
+
+@pytest.mark.parametrize("configurable", ["abc", 5, None, []])
+def test_configurable_that_is_not_an_object_is_rejected(configurable: Any) -> None:
+    with real_client("echo") as client:
+        response = client.post(
+            "/runs/wait", json=_run_body({"configurable": configurable})
+        )
+    assert response.status_code == 422, response.text
+    assert "config.configurable" in response.text
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"configurable": {"__pregel_durability": "sync", "user_id": "u"}},
+        {"__pregel_durability": "sync", "configurable": {"user_id": "u"}},
+    ],
+    ids=["configurable", "top-level"],
+)
+def test_forwarded_durability_key_is_dropped_not_rejected(
+    config: dict[str, Any],
+) -> None:
+    """``RemoteGraph`` forwards its caller's durability in the config."""
+    with real_client("echo") as client:
+        thread_id = client.post("/threads", json={}).json()["thread_id"]
+        response = client.post(
+            f"/threads/{thread_id}/runs/wait", json=_run_body(config)
+        )
+        (run,) = client.get(f"/threads/{thread_id}/runs").json()
+    assert response.status_code == 200, response.text
+    # Dropped: the run's durability comes from its own request field.
+    assert "__pregel_durability" not in str(run["kwargs"]["config"])
+    assert "user_id" in str(run["kwargs"]["config"])
+
+
+def test_dropping_the_durability_key_does_not_admit_other_reserved_keys() -> None:
+    config = {"configurable": {"__pregel_durability": "sync", "__pregel_task_id": "t"}}
+    with real_client("echo") as client:
+        response = client.post("/runs/wait", json=_run_body(config))
+    assert response.status_code == 422, response.text
+
+
+def test_ordinary_config_keys_are_still_accepted() -> None:
+    config = {
+        "tags": ["a"],
+        "recursion_limit": 10,
+        "my_key": 1,
+        "configurable": {"user_id": "u", "_pregel": 1, "__other": 2},
+    }
+    with real_client("echo") as client:
+        response = client.post("/runs/wait", json=_run_body(config))
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize(
+    "path",
+    [p for p in RUN_PATHS if p.startswith("/threads/")],
+)
+def test_rejected_run_does_not_create_the_thread(path: str) -> None:
+    thread_id = "00000000-0000-4000-8000-000000000001"
+    body = _run_body(INJECTING_CONFIG, if_not_exists="create")
+    with real_client("echo") as client:
+        response = client.post(path.format(thread_id=thread_id), json=body)
+        thread = client.get(f"/threads/{thread_id}")
+    assert response.status_code == 422, response.text
+    assert thread.status_code == 404, thread.text
+
+
+def test_batch_with_one_reserved_item_runs_nothing() -> None:
+    batch = [_run_body({}), _run_body(INJECTING_CONFIG)]
+    with real_client("gated") as client, gate() as release:
+        release.set()  # let a run through; the point is whether one started
+        response = client.post("/runs/batch", json=batch)
+        with pytest.raises(TimeoutError):
+            wait_until_gated(timeout=0)
+    assert response.status_code == 422, response.text
+    assert "Run 1 in the batch" in response.json()["detail"]
+
+
+def test_line_break_in_a_node_name_fails_the_stream_without_forging_events(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with real_client("line_break_node") as client:
+        events = _stream(client, ["updates"], stream_subgraphs=True)
+        thread_id = events[0][1]["thread_id"]
+        thread = client.get(f"/threads/{thread_id}").json()
+        (run,) = client.get(f"/threads/{thread_id}/runs").json()
+    assert _names(events) == ["metadata", "error"]
+    assert (run["status"], thread["status"]) == ("error", "error")
+    # The operator learns which node to rename; the client does not get it.
+    assert "bad\\nevent end" in caplog.text
+    assert "bad" not in events[-1][1]["detail"]
 
 
 # --- endpoint parity -------------------------------------------------------

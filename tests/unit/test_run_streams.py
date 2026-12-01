@@ -45,11 +45,23 @@ def test_sse_event_without_id_omits_the_id_line() -> None:
         ("messages", ["values"], False),
         ("values|sub:1", ["values"], True),
         ("updates|sub:1", ["values"], False),
+        ("messages|sub:1", ["messages-tuple"], True),
+        ("messages|sub:1", ["messages"], True),
+        ("messages|sub:1", ["values"], False),
         ("custom", ["custom", "values"], True),
     ],
 )
 def test_stream_mode_matches(event: str, modes: list[str], expected: bool) -> None:
     assert stream_mode_matches(event, modes) is expected
+
+
+async def test_rejected_event_name_leaves_the_stream_untouched() -> None:
+    stream = RunEventStream("t", "r", resumable=True)
+    with pytest.raises(ValueError, match="line break"):
+        stream.publish("updates\nevent: end", {})
+    stream.publish("end", {})
+    stream.close(now=0.0)
+    assert await _collect(stream, -1) == [1]
 
 
 async def test_resumable_stream_replays_after_id_then_ends_on_close() -> None:

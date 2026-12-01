@@ -1,9 +1,9 @@
 """Schemas for run creation, command payloads, and run responses."""
 
-from typing import Literal
+from typing import Final, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from skeino.schemas.common import (
     DEFAULT_STREAM_MODES,
@@ -14,6 +14,19 @@ from skeino.schemas.common import (
     RunStatus,
     StreamMode,
 )
+
+_RESERVED_CONFIG_PREFIX: Final[str] = "__pregel"
+# The one reserved key honest clients send: ``RemoteGraph`` forwards its
+# caller's durability this way. Dropped, as a run states its own in
+# ``durability``.
+_FORWARDED_DURABILITY_KEY: Final[str] = "__pregel_durability"
+
+
+def _without_forwarded_durability(
+    mapping: dict[str, JsonValue],
+) -> dict[str, JsonValue]:
+    """Copy ``mapping`` without the durability key ``RemoteGraph`` forwards."""
+    return {k: v for k, v in mapping.items() if k != _FORWARDED_DURABILITY_KEY}
 
 
 class CommandModel(BaseModel):
@@ -128,6 +141,33 @@ class RunCreateRequest(BaseModel):
             "Studio sets it). Ignored when tracing is not enabled."
         ),
     )
+
+    @field_validator("config")
+    @classmethod
+    def _reject_reserved_config(
+        cls, config: dict[str, JsonValue]
+    ) -> dict[str, JsonValue]:
+        """Keep clients out of LangGraph's own execution internals.
+
+        Among other things they choose the namespaces that name SSE events.
+        Both levels are checked, as LangGraph folds unknown top-level keys into
+        ``configurable``, and ``configurable`` must be an object so that nothing
+        else can be turned into one downstream.
+        """
+        configurable = config.get("configurable", {})
+        if not isinstance(configurable, dict):
+            raise ValueError("config.configurable must be an object.")
+        config = _without_forwarded_durability(config)
+        if "configurable" in config:
+            configurable = _without_forwarded_durability(configurable)
+            config["configurable"] = configurable
+        if any(
+            key.startswith(_RESERVED_CONFIG_PREFIX) for key in (*config, *configurable)
+        ):
+            raise ValueError(
+                f"config keys starting with '{_RESERVED_CONFIG_PREFIX}' are reserved."
+            )
+        return config
 
 
 class RunModel(BaseModel):
