@@ -204,8 +204,8 @@ class InterruptModel(BaseModel):
     """Serialized interrupt entry."""
 
     id: str | None = Field(default=None, description="Interrupt identifier, if any.")
-    value: dict[str, JsonValue] = Field(
-        description="Payload surfaced by the interrupt."
+    value: JsonValue = Field(
+        description="Payload the graph passed to ``interrupt()``, of any JSON type."
     )
 
 

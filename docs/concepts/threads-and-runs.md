@@ -67,7 +67,10 @@ reports `interrupted` once a run ends parked on a graph `interrupt()`,
 waiting for a human decision; the pending request rides the `__interrupt__`
 channel of the run's `values`/`updates` events **and of the output returned by
 `runs/wait` and `runs/join`**, and stays readable on the thread afterwards, and
-the next run resumes it with `command.resume`. You can read
+the next run resumes it with `command.resume`. Each entry's `value` is what the
+graph passed to `interrupt()`, of whatever JSON type: a string stays a string
+and a list stays a list (a value that is not JSON is converted, as in state
+values). You can read
 a thread's metadata-plus-latest-values with `GET /threads/{id}`, its full latest
 checkpoint with `GET /threads/{id}/state`, and walk its checkpoint history with
 `GET`/`POST /threads/{id}/history`. To read state at a specific point in time,

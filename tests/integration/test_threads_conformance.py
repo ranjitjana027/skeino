@@ -9,12 +9,26 @@ server behaviour. Known gaps are strict xfails tied to their issues.
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
+from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessage
+from langgraph.graph import START, StateGraph
+from langgraph.types import interrupt
 
-from tests.real_graphs import ASSISTANT_ID, real_client, user_input
+from tests.real_graphs import (
+    ASSISTANT_ID,
+    GRAPHS,
+    MessagesState,
+    parse_sse,
+    real_client,
+    user_input,
+)
 
 MISSING = "00000000-0000-0000-0000-000000000000"
 
@@ -345,13 +359,168 @@ def test_interrupted_thread_state_exposes_pending_task() -> None:
     assert len(task["interrupts"]) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="#121: non-dict interrupt value wrapped")
 def test_interrupted_task_carries_raw_interrupt_value() -> None:
     with real_client("interrupting") as client:
         thread_id = _thread(client)["thread_id"]
         _run(client, thread_id)
         (task,) = client.get(f"/threads/{thread_id}/state").json()["tasks"]
     assert task["interrupts"][0]["value"] == "approve?"
+
+
+# --- interrupt values ------------------------------------------------------
+
+# Whatever the graph hands ``interrupt()`` is what every read path reports
+# (upstream types ``Interrupt.value`` as ``Any``).
+INTERRUPT_VALUES: dict[str, Any] = {
+    "string": "approve?",
+    "empty-string": "",
+    "int": 42,
+    "zero": 0,
+    "float": 1.5,
+    "true": True,
+    "false": False,
+    "null": None,
+    "list": ["a", 1, None, {"b": [2]}],
+    "empty-list": [],
+    "dict": {"action_requests": [{"name": "link_account"}], "note": None},
+    "empty-dict": {},
+    # The shape of the old wrapper: a graph's own must survive as it is.
+    "value-keyed-dict": {"value": "approve?"},
+}
+
+
+def _interrupting_with(value: Any) -> Callable[[Any], Any]:
+    """Graph builder like ``interrupting``, pausing on ``interrupt(value)``."""
+
+    def build(checkpointer: Any) -> Any:
+        def ask(state: MessagesState) -> dict[str, Any]:
+            interrupt(value)
+            return {}
+
+        graph = StateGraph(MessagesState)
+        graph.add_node("ask", ask)
+        graph.add_edge(START, "ask")
+        return graph.compile(checkpointer=checkpointer)
+
+    return build
+
+
+def _wire(value: Any) -> str:
+    """Canonical JSON, so ``0``/``False``/``0.0`` do not compare equal."""
+    return json.dumps(value, sort_keys=True)
+
+
+@pytest.mark.parametrize(
+    "value", list(INTERRUPT_VALUES.values()), ids=list(INTERRUPT_VALUES)
+)
+def test_every_read_path_reports_the_raw_interrupt_value(
+    value: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(GRAPHS, "interrupt_value", _interrupting_with(value))
+    with real_client("interrupt_value") as client:
+        thread_id = _thread(client)["thread_id"]
+        output = _run(client, thread_id)
+        base = f"/threads/{thread_id}"
+        state = client.get(f"{base}/state").json()
+        checkpoint = state["checkpoint"]
+
+        threads = {
+            "create do_nothing": _thread(
+                client, thread_id=thread_id, if_exists="do_nothing"
+            ),
+            "get": client.get(base).json(),
+            "patch": client.patch(base, json={"metadata": {"a": 1}}).json(),
+            "search": _search(client, ids=[thread_id])[0],
+        }
+        states = {
+            "state": state,
+            "state by id": client.get(
+                f"{base}/state/{checkpoint['checkpoint_id']}"
+            ).json(),
+            "state by checkpoint": client.post(
+                f"{base}/state/checkpoint", json=checkpoint
+            ).json(),
+            "history get": _history(client, thread_id)[0],
+            "history post": client.post(f"{base}/history", json={"limit": 1}).json()[0],
+        }
+
+    (raised,) = output["__interrupt__"]
+    found = {path: thread["interrupts"] for path, thread in threads.items()}
+    for path, snapshot in states.items():
+        (task,) = snapshot["tasks"]
+        found[path] = snapshot["interrupts"]
+        found[f"{path} task"] = task["interrupts"]
+    expected = _wire([{"id": raised["id"], "value": value}])
+    assert {path: _wire(got) for path, got in found.items()} == dict.fromkeys(
+        found, expected
+    )
+    assert _wire(raised["value"]) == _wire(value)
+
+
+@pytest.mark.parametrize(
+    "value", list(INTERRUPT_VALUES.values()), ids=list(INTERRUPT_VALUES)
+)
+def test_streamed_interrupt_agrees_with_thread_reads(
+    value: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(GRAPHS, "interrupt_value", _interrupting_with(value))
+    with real_client("interrupt_value") as client:
+        thread_id = _thread(client)["thread_id"]
+        response = client.post(
+            f"/threads/{thread_id}/runs/stream",
+            json={
+                "assistant_id": ASSISTANT_ID,
+                "input": user_input(),
+                "stream_mode": ["values"],
+            },
+        )
+        assert response.status_code == 200, response.text
+        thread = client.get(f"/threads/{thread_id}").json()
+        state = client.get(f"/threads/{thread_id}/state").json()
+
+    (streamed,) = [
+        data["__interrupt__"]
+        for name, data in parse_sse(response.text)
+        if name == "values" and "__interrupt__" in data
+    ]
+    (raised,) = streamed
+    # Only ``id`` and ``value``: the stream carries LangGraph's whole
+    # ``Interrupt``, which may have fields the thread models do not.
+    expected = _wire([{"id": raised["id"], "value": value}])
+    assert _wire(raised["value"]) == _wire(value)
+    assert _wire(thread["interrupts"]) == expected
+    assert _wire(state["interrupts"]) == expected
+
+
+# What the graph raised -> what goes on the wire, for values JSON cannot carry.
+NON_JSON_INTERRUPT_VALUES: dict[str, tuple[Any, Any]] = {
+    "uuid": (UUID(int=1), str(UUID(int=1))),
+    "datetime": (datetime(2020, 1, 1, 12), "2020-01-01T12:00:00"),
+    "int-keys": ({1: ("a",)}, {"1": ["a"]}),
+    "message": (
+        AIMessage("hi", id="m1"),
+        {"id": "m1", "type": "ai", "content": "hi"},
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("raised", "wire"),
+    list(NON_JSON_INTERRUPT_VALUES.values()),
+    ids=list(NON_JSON_INTERRUPT_VALUES),
+)
+def test_non_json_interrupt_value_reads_like_the_run_output(
+    raised: Any, wire: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(GRAPHS, "interrupt_value", _interrupting_with(raised))
+    with real_client("interrupt_value") as client:
+        thread_id = _thread(client)["thread_id"]
+        output = _run(client, thread_id)
+        thread = client.get(f"/threads/{thread_id}").json()
+        state = client.get(f"/threads/{thread_id}/state").json()
+    assert output["__interrupt__"][0]["value"] == wire
+    assert [i["value"] for i in thread["interrupts"]] == [wire]
+    assert [i["value"] for i in state["interrupts"]] == [wire]
 
 
 # --- history ---------------------------------------------------------------

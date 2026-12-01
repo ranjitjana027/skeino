@@ -163,12 +163,9 @@ def serialize_interrupt(interrupt: Any) -> InterruptModel:
     """Convert a runtime interrupt into its API representation."""
     raw_value = getattr(interrupt, "value", interrupt)
     interrupt_id = getattr(interrupt, "id", None)
-    serialized_value = serialize_value(raw_value)
-    if not isinstance(serialized_value, dict):
-        serialized_value = {"value": serialized_value}
     return InterruptModel(
         id=str(interrupt_id) if interrupt_id is not None else None,
-        value=serialized_value,
+        value=serialize_value(raw_value),
     )
 
 
