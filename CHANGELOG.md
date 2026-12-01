@@ -10,6 +10,39 @@ under `changelog.d/` and are collated here on release with `towncrier build`.
 
 <!-- towncrier release notes start -->
 
+## [5.0.0] - 2026-12-02
+
+### Changed
+
+- A run request with a key starting with `__pregel` (LangGraph's execution internals) in `config` or `config.configurable`, or whose `config.configurable` is not an object, is now rejected with `422` before any thread is created or run executed; `__pregel_durability`, which `RemoteGraph` forwards, is dropped instead. A stream event whose name would contain a line break, from a graph node name, fails the run with an `error` event. ([#123](https://github.com/ranjitjana027/skeino/issues/123))
+
+### Fixed
+
+- Message streaming now works. `messages-tuple` (requested by the JS `useStream` client) streams each LLM chunk as a `messages` event with `[message_chunk, metadata]`; before, it produced no events. Plain `messages` now emits `messages/metadata`, then `messages/partial` (or `messages/complete` for a whole message) with the message accumulated so far, as a LangGraph server does; before, a single requested mode produced events named after the message text. Message events carry the full message, including `tool_call_chunks`, so streamed tool calls can be rebuilt. `custom` events that are not objects, such as a string written with `get_stream_writer()`, are no longer dropped. ([#113](https://github.com/ranjitjana027/skeino/issues/113))
+- `POST /threads/{thread_id}/runs/wait` and `GET /threads/{thread_id}/runs/{run_id}/join` now filter their output by the graph's `output_schema`, like streaming and `POST /runs/wait` already did. Keys the schema hides no longer leak through them. `GET /threads/{thread_id}/state` still returns the full raw state, as on LangGraph server. ([#120](https://github.com/ranjitjana027/skeino/issues/120))
+- **Breaking for clients that unwrapped non-dict values:** thread, thread-state and history responses now report an interrupt's `value` exactly as the graph passed it to `interrupt()`, matching run output, stream events and the LangGraph server. A string, number, boolean, list or `null` was wrapped as `{"value": ...}`; clients that unwrapped it must read `interrupt.value` directly. `InterruptModel.value` is now typed `JsonValue` (was `dict[str, JsonValue]`) in Python and OpenAPI. Dict values are unchanged. ([#121](https://github.com/ranjitjana027/skeino/issues/121)) ([#121](https://github.com/ranjitjana027/skeino/issues/121))
+- With `stream_subgraphs`, events from a subgraph are now named `mode|namespace` (for example `updates|inner:<task_id>`), as on a LangGraph server, including the `messages` events of `messages-tuple` (the `messages/*` events of plain `messages` carry no namespace). Before, a request for several modes dropped the namespace, so subgraph events looked like root events, and a single mode produced names that were Python tuple text. A client that matches event names exactly will no longer see subgraph events under the bare mode name. ([#123](https://github.com/ranjitjana027/skeino/issues/123))
+- `GET /assistants/{id}/schemas` and `/subgraphs` no longer return **500** when one
+  schema cannot be generated, such as for a `typing.TypedDict` state on Python
+  3.11. That schema alone is `null`, and a warning with the traceback names the
+  assistant or subgraph. `state_schema` now describes the graph's state channels
+  instead of repeating the input schema, so it is titled from the graph's name
+  (for example `LangGraphState`) and each property is optional; a channel whose type cannot be described accepts any
+  value. `state_schema` is also nullable in the response model and OpenAPI
+  document, because building it can fail as a whole. ([#133](https://github.com/ranjitjana027/skeino/issues/133))
+- The MongoDB metadata store returns timezone-aware timestamps, so API responses carry a UTC offset instead of being read by clients as local time. It now stamps rows at BSON's millisecond precision, so a thread's or run's `created_at` no longer changes between the create response and later reads. ([#135](https://github.com/ranjitjana027/skeino/issues/135))
+- The in-memory metadata store returns isolated thread and run snapshots, including nested JSON values. An empty thread update preserves its timestamp and search order, matching the other stores. ([#136](https://github.com/ranjitjana027/skeino/issues/136))
+- Moving a thread off `busy` after an orphan sweep, a stuck-thread release, or a settle retry no longer overwrites the status of a run another worker started on the thread in the meantime. The in-flight check and the status write are now one atomic store operation, `release_busy_thread`, added to `MetadataStoreProtocol` (custom metadata stores must implement it): a single statement on SQLite, a thread-row lock on Postgres, and a compare-and-set on a per-thread `version` on MongoDB, where creating a run reserves the thread until its run is inserted, so a release backs off from a run still being created. MongoDB keeps one narrow window, documented under orphaned runs in the threads-and-runs guide: a worker that stalls for a minute mid-creation and then dies can leave its never-executed run on a released thread, which the orphan sweep fails. ([#140](https://github.com/ranjitjana027/skeino/issues/140))
+- `POST /threads/search` on the in-memory backend now honours `sort_by` (`thread_id`, `status`, `created_at`, `state_updated_at`) instead of always ordering by `updated_at`; threads with no `state_updated_at` sort first, as on SQLite and Mongo. ([#151](https://github.com/ranjitjana027/skeino/issues/151))
+- Functional-API graphs (`@entrypoint`) no longer have their values filtered down to `{}` on the `values` stream, `GET /threads/{thread_id}`, thread search and history. Their output schema is the whole return value, so there are no keys to filter by. ([#154](https://github.com/ranjitjana027/skeino/issues/154))
+
+### Security
+
+- Streaming a single mode with `stream_subgraphs` no longer skips output filtering. In 4.0.0 such a request (for example `stream_mode: "values"`) sent state keys hidden by the graph's `output_schema` to the client. ([#178](https://github.com/ranjitjana027/skeino/issues/178))
+- A run's `config` can no longer override the thread in the URL or the request's `checkpoint`. In 4.0.0 it could, so a run could read and write state other than what the request addressed, on every run endpoint (stateless ones included). Custom config keys still reach the graph; when a request's `checkpoint` names a checkpoint, checkpoint selectors in `config` are now ignored. The run's identity is likewise the server's: `run_id` and `thread_id` in `config.metadata` and `run_id` in `config.configurable` are overwritten. In 4.0.0 a repeated `metadata.run_id` could make a run silently ignore its input. Ignored keys are logged by name, and a `config.metadata` that is not an object is rejected with `422`.
+- For a graph whose output schema hides state, the filter on `values` and `updates` stream events, run output and thread history now covers state that is not a single object: list-valued `updates` deltas are filtered item by item (objects by key), anything else with no keys to check (such as a list-state or bare-value subgraph's state, or a bare `@task` result) is withheld and logged, and nodes and state keys named like reserved channels (`__name__`) are filtered like any other. In 4.0.0, hidden keys could reach the client through these. The `checkpoints`, `tasks`, `debug` and `events` stream modes remain unfiltered.
+
+
 ## [4.0.0] - 2026-10-03
 
 ### Added
@@ -353,7 +386,8 @@ under `changelog.d/` and are collated here on release with `towncrier build`.
 - Pluggable checkpointer registry with Postgres and in-memory implementations.
 - Endpoints: threads, runs (incl. streaming/SSE), assistants, health/info.
 
-[Unreleased]: https://github.com/ranjitjana027/skeino/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/ranjitjana027/skeino/compare/v5.0.0...HEAD
+[5.0.0]: https://github.com/ranjitjana027/skeino/compare/v4.0.0...v5.0.0
 [4.0.0]: https://github.com/ranjitjana027/skeino/compare/v3.1.1...v4.0.0
 [3.1.1]: https://github.com/ranjitjana027/skeino/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/ranjitjana027/skeino/compare/v3.0.1...v3.1.0
