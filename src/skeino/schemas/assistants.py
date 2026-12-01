@@ -87,8 +87,8 @@ class GraphSchemaModel(BaseModel):
     output_schema: dict[str, JsonValue] | None = Field(
         default=None, description="JSON schema for graph output, if available."
     )
-    state_schema: dict[str, JsonValue] = Field(
-        description="JSON schema for the graph's state."
+    state_schema: dict[str, JsonValue] | None = Field(
+        default=None, description="JSON schema for the graph's state, if available."
     )
     config_schema: dict[str, JsonValue] | None = Field(
         default=None, description="JSON schema for graph config, if available."

@@ -55,6 +55,7 @@ def test_get_assistant_schemas(skeino_client: TestClient) -> None:
     body = r.json()
     assert body["graph_id"] == "test_agent"
     assert body["state_schema"]["type"] == "object"
+    assert "messages" in body["state_schema"]["properties"]
 
 
 def test_get_assistant_graph(skeino_client: TestClient) -> None:

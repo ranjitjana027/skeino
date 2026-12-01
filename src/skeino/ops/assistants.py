@@ -6,11 +6,14 @@ deployments; for now ``default_assistant_id`` names the only assistant
 exposed.
 """
 
+import logging
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import HTTPException, status
+from langchain_core.utils.pydantic import create_model
 from langgraph import version as langgraph_version
 
 from skeino.schemas import (
@@ -20,12 +23,68 @@ from skeino.schemas import (
     ServerFlagsModel,
     ServerInfoModel,
 )
-from skeino.serialization import (
-    serialize_mapping,
-    serialize_optional_mapping,
-    serialize_value,
-)
+from skeino.schemas.common import JsonValue
+from skeino.serialization import serialize_mapping, serialize_optional_mapping
 from skeino.tracing import tracing_enabled
+
+logger = logging.getLogger(__name__)
+
+
+def _graph_schemas(graph: Any, source: str) -> dict[str, dict[str, JsonValue] | None]:
+    """Build each of a graph's JSON schemas independently.
+
+    A schema that cannot be generated is logged and returned as ``None`` without
+    affecting the others. ``state_schema`` instead types an undescribable channel
+    as ``Any`` and is ``None`` only if the whole build fails.
+    ``config_schema`` is LangGraph's whole config schema (#177).
+
+    ``source`` identifies the graph in warnings; graph names are not unique.
+    """
+    builders: dict[str, Callable[[], Any]] = {
+        "input_schema": lambda: graph.get_input_jsonschema(),
+        "output_schema": lambda: graph.get_output_jsonschema(),
+        "state_schema": lambda: _state_jsonschema(graph, source),
+        "config_schema": lambda: graph.get_config_jsonschema(),
+        "context_schema": lambda: graph.get_context_jsonschema(),
+    }
+    return {key: _build_schema(source, key, build) for key, build in builders.items()}
+
+
+def _build_schema(
+    source: str, key: str, build: Callable[[], Any]
+) -> dict[str, JsonValue] | None:
+    """Return one serialized schema, or ``None`` (logged) if it cannot be built."""
+    try:
+        return serialize_optional_mapping(build())
+    except Exception:
+        logger.warning(
+            "Failed to build %s for %s; returning null", key, source, exc_info=True
+        )
+        return None
+
+
+def _state_jsonschema(graph: Any, source: str) -> Any:
+    """Return a JSON schema over the graph's stream channels, by update type.
+
+    As in langgraph-api's ``_state_jsonschema``, a channel whose type cannot be
+    described is typed as ``Any``, keeping the rest of the state.
+    """
+    fields: dict[str, Any] = {}
+    for key in graph.stream_channels_list:
+        channel = graph.channels[key]
+        try:
+            # Probe the channel alone so a failure can be pinned on it.
+            create_model(key, __root__=(channel.UpdateType, None)).model_json_schema()
+            fields[key] = (channel.UpdateType, None)
+        except Exception:
+            logger.warning(
+                "Failed to build state_schema field %r for %s; typing it as Any",
+                key,
+                source,
+                exc_info=True,
+            )
+            fields[key] = (Any, None)
+    return create_model(graph.get_name("State"), **fields).model_json_schema()
 
 
 class AssistantOps:
@@ -135,17 +194,7 @@ class AssistantOps:
         self.ensure_supported(assistant_id)
         return GraphSchemaModel(
             graph_id=self._default_assistant_id,
-            input_schema=serialize_optional_mapping(self._graph.get_input_jsonschema()),
-            output_schema=serialize_optional_mapping(
-                self._graph.get_output_jsonschema()
-            ),
-            state_schema=serialize_mapping(self._graph.get_input_jsonschema()),
-            config_schema=serialize_optional_mapping(
-                self._graph.get_config_jsonschema()
-            ),
-            context_schema=serialize_optional_mapping(
-                self._graph.get_context_jsonschema()
-            ),
+            **_graph_schemas(self._graph, self._log_source),
         )
 
     def get_graph(
@@ -170,22 +219,19 @@ class AssistantOps:
         self.ensure_supported(assistant_id)
         subgraphs_raw = dict(self._graph.get_subgraphs(recurse=recurse))
         if not subgraphs_raw:
-            schema = self._graph_schema_dict(self._graph)
-            return {self._default_assistant_id: schema}
+            schemas = _graph_schemas(self._graph, self._log_source)
+            return {self._default_assistant_id: schemas}
         return {
-            str(name): self._graph_schema_dict(subgraph)
+            str(name): _graph_schemas(
+                subgraph, f"subgraph {str(name)!r} of {self._log_source}"
+            )
             for name, subgraph in subgraphs_raw.items()
         }
 
-    def _graph_schema_dict(self, graph: Any) -> dict[str, Any]:
-        """Build a JSON-serializable schema record for a graph."""
-        return {
-            "input_schema": serialize_value(graph.get_input_jsonschema()),
-            "output_schema": serialize_value(graph.get_output_jsonschema()),
-            "state_schema": serialize_value(graph.get_input_jsonschema()),
-            "config_schema": serialize_value(graph.get_config_jsonschema()),
-            "context_schema": serialize_value(graph.get_context_jsonschema()),
-        }
+    @property
+    def _log_source(self) -> str:
+        """How warnings name this assistant's graph."""
+        return f"assistant {self._default_assistant_id!r}"
 
     def _build_assistant_model(self) -> AssistantModel:
         """Build the singleton assistant descriptor."""
