@@ -194,6 +194,13 @@ two ways:
       and `messages-tuple` are requested, only the tuple form is sent, as on
       a LangGraph server.
 
+    Message events carry each message in full, as LangChain dumps it
+    (`model_dump()`: `type`, `content`, `tool_call_chunks`,
+    `additional_kwargs`, `response_metadata`, ...), so a client can rebuild a
+    streamed tool call from its raw argument fragments. State events
+    (`values`, `updates`) use the leaner message shape described under
+    [Serialization](#serialization-on-the-wire).
+
     For live, low-bandwidth UIs, request incremental modes such as
     `["updates", "custom"]` — you get only each node's new output plus your
     progress events, with no full-history re-send.

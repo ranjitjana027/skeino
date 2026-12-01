@@ -47,6 +47,17 @@ from skeino.serialization import (
 logger = logging.getLogger(__name__)
 
 
+def _dump_message(message: BaseMessage) -> JsonValue:
+    """Dump a message as upstream sends it on message events (``model_dump()``).
+
+    Lossless, unlike the display serializer used for state: a streamed tool
+    call is rebuilt client-side from ``tool_call_chunks`` (raw argument
+    fragments, their index, and no id on continuation chunks), which that
+    serializer drops.
+    """
+    return serialize_value(message.model_dump())
+
+
 class Streamer:
     """Dispatch graph streams across the supported LangGraph stream modes."""
 
@@ -187,7 +198,11 @@ class Streamer:
             mode, payload = chunk[-2], chunk[-1]
             if mode == "messages":
                 if as_tuples:
-                    yield "messages", serialize_value(payload)
+                    message, metadata = payload
+                    yield (
+                        "messages",
+                        [_dump_message(message), serialize_value(metadata)],
+                    )
                 else:
                     for event in self._accumulate_message(accumulated, *payload):
                         yield event
@@ -230,5 +245,5 @@ class Streamer:
             else "messages/complete"
         )
         whole = message_chunk_to_message(accumulated[message.id])
-        events.append((name, [serialize_value(whole)]))
+        events.append((name, [_dump_message(whole)]))
         return events

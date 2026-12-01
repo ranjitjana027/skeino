@@ -23,6 +23,8 @@ from fastapi.testclient import TestClient
 from tests.real_graphs import (
     ASSISTANT_ID,
     FAKE_LLM_REPLY,
+    TOOL_CALL_ARG_FRAGMENTS,
+    TOOL_CALL_ID,
     parse_sse,
     real_client,
     user_input,
@@ -214,6 +216,46 @@ def test_messages_tuple_streams_alongside_other_modes() -> None:
     assert "".join(m["content"] for m, _ in _data(events, "messages")) == (
         FAKE_LLM_REPLY
     )
+
+
+def test_messages_tuple_keeps_streamed_tool_call_fragments() -> None:
+    """A client rebuilds a streamed tool call from ``tool_call_chunks``.
+
+    Upstream sends each chunk as its ``model_dump()``, so the raw argument
+    fragments, their index and the missing id on continuation chunks all
+    reach the client unchanged.
+    """
+    with real_client("tool_call") as client:
+        chunks = _data(_stream(client, ["messages-tuple"]), "messages")
+    tool_chunks = [tc for message, _ in chunks for tc in message["tool_call_chunks"]]
+    assert [tc["args"] for tc in tool_chunks] == list(TOOL_CALL_ARG_FRAGMENTS)
+    assert [tc["index"] for tc in tool_chunks] == [0, 0]
+    assert [tc["id"] for tc in tool_chunks] == [TOOL_CALL_ID, None]
+    assert [tc["name"] for tc in tool_chunks] == ["search", None]
+
+
+def test_messages_tuple_sends_the_whole_message_chunk() -> None:
+    with real_client("fake_llm") as client:
+        chunks = _data(_stream(client, ["messages-tuple"]), "messages")
+    message, _ = chunks[0]
+    assert message["type"] == "AIMessageChunk"
+    # ``model_dump()`` fields a client may read, beyond id/type/content.
+    assert {"additional_kwargs", "response_metadata", "tool_call_chunks"} <= set(
+        message
+    )
+
+
+def test_messages_mode_completes_a_streamed_tool_call() -> None:
+    with real_client("tool_call") as client:
+        partials = _data(_stream(client, ["messages"]), "messages/partial")
+    assert partials[-1][0]["tool_calls"] == [
+        {
+            "name": "search",
+            "args": {"q": "fox"},
+            "id": TOOL_CALL_ID,
+            "type": "tool_call",
+        }
+    ]
 
 
 def test_messages_tuple_wins_when_both_message_modes_are_requested() -> None:
