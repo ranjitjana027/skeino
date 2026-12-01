@@ -123,7 +123,11 @@ request's `checkpoint` has a non-empty `checkpoint_id` or `checkpoint_ns`, or a
 `checkpoint_map`, all three are ignored in `config`; otherwise those in `config`
 apply, to the URL's thread. The run's identity is the server's as well: `run_id`
 and `thread_id` in `config.metadata`, and `run_id` in `config.configurable`, are
-replaced with those of the run, as is a top-level `config.run_id`. skeino logs
+replaced with those of the run, as is a top-level `config.run_id`. So are
+`assistant_id` and `graph_id` in `config.configurable` and `config.metadata`:
+the graph sees the assistant UUID and graph name that `GET /assistants/{id}`
+reports, whichever id the request named, and `runtime.server_info` is filled in
+from them; the checkpoints a run writes carry both keys. skeino logs
 the names of the keys it did not use: as a warning when one named another thread
 or checkpoint, otherwise at info level. The run record's `kwargs.config` shows
 `config` as it was sent. A `config.metadata` that is neither an object nor empty

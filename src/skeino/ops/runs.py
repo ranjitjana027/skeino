@@ -635,7 +635,11 @@ class RunOps:
 
             runnable_input = self._resolve_run_input(request)
             config = build_thread_config(
-                thread_id, request.config, request.checkpoint, run_id=run_id
+                thread_id,
+                request.config,
+                request.checkpoint,
+                run_id=run_id,
+                **self._assistant_ops.run_ids,
             )
             # One handler for all retry attempts: tokens consumed by a failed
             # attempt were still consumed, so they count.
@@ -1490,7 +1494,11 @@ class RunOps:
         """
         runnable_input = self._resolve_run_input(request)
         config = build_thread_config(
-            thread_id, request.config, request.checkpoint, run_id=run_id
+            thread_id,
+            request.config,
+            request.checkpoint,
+            run_id=run_id,
+            **self._assistant_ops.run_ids,
         )
         usage_handler = attach_usage_handler(config)
         with run_tracing_context(request.langsmith_tracer):

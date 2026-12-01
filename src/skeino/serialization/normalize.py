@@ -13,9 +13,6 @@ from skeino.schemas import CheckpointConfigModel, CommandModel, JsonValue
 
 logger = logging.getLogger(__name__)
 
-# The keys naming a run, in ``configurable`` and in ``metadata``.
-_IDENTITY_KEYS: Final[tuple[str, ...]] = ("thread_id", "run_id")
-
 # The ``configurable`` keys that select which checkpoint of a thread is used.
 _CHECKPOINT_COORDINATES: Final[tuple[str, ...]] = (
     "checkpoint_ns",
@@ -80,15 +77,28 @@ def build_thread_config(
     config: dict[str, JsonValue],
     checkpoint: CheckpointConfigModel | None = None,
     run_id: str | None = None,
+    assistant_id: str | None = None,
+    graph_id: str | None = None,
 ) -> dict[str, Any]:
     """Build the runnable config used for LangGraph calls.
 
     ``thread_id``, ``run_id`` and ``checkpoint`` always win over ``config``,
     which comes from the client. A ``checkpoint`` that names a coordinate drops
     every one ``config`` names, not only those it replaces: a leftover one can
-    move the run off the requested checkpoint. For a run, the ``config`` keys
-    given a different value or dropped are logged by name.
+    move the run off the requested checkpoint. For a run, ``run_id``,
+    ``assistant_id`` and ``graph_id`` are the server's as well, so all three are
+    required together, and the ``config`` keys given a different value or
+    dropped are logged by name.
+
+    Raises:
+        ValueError: ``run_id`` was given without both ids, or the ids without it.
+
     """
+    given = (run_id is not None, assistant_id is not None, graph_id is not None)
+    if any(given) and not all(given):
+        raise ValueError(
+            "A run's config needs its run_id, assistant_id and graph_id together."
+        )
     merged_config, configurable = _fold_custom_keys(
         {key: normalize_input_payload(value) for key, value in config.items()}
     )
@@ -117,15 +127,18 @@ def build_thread_config(
         sent_run_id = merged_config.get("run_id")
         merged_config["run_id"] = UUID(run_id)
         configurable["run_id"] = run_id
+        served = {"assistant_id": assistant_id, "graph_id": graph_id}
+        configurable.update(served)
         # Overwritten, not defaulted: when ``metadata.run_id`` matches the one
         # on the checkpoint a run starts from, LangGraph treats the run as a
         # resume and ignores its input. Final state is read back by it too.
         metadata = merged_config.get("metadata") or {}
-        identity = {"run_id": run_id, "thread_id": thread_id}
+        identity = {"run_id": run_id, "thread_id": thread_id, **served}
         merged_config["metadata"] = {**metadata, **identity}
-        replaced = _overridden(requested, configurable, ("run_id",))
+        replaced = _overridden(requested, configurable, ("run_id", *served))
         replaced += [
-            f"metadata.{key}" for key in _overridden(metadata, identity, _IDENTITY_KEYS)
+            f"metadata.{key}"
+            for key in _overridden(metadata, identity, tuple(identity))
         ]
         if sent_run_id is not None and str(sent_run_id) != run_id:
             replaced.append("config.run_id")
