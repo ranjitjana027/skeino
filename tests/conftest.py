@@ -98,6 +98,9 @@ class FakeGraph:
         # tests can assert *where* a run's trace would have been written
         # rather than only that a field was accepted.
         self.tracing_seen: list[dict[str, Any]] = []
+        # --- State channels ``state_schema`` is built from ---
+        self.stream_channels_list: list[str] = ["messages"]
+        self.channels: dict[str, Any] = {"messages": SimpleNamespace(UpdateType=list)}
 
     async def aupdate_state(
         self,
@@ -292,6 +295,9 @@ class FakeGraph:
 
     def get_context_jsonschema(self) -> dict[str, Any]:
         return {"type": "object", "properties": {}}
+
+    def get_name(self, suffix: str | None = None) -> str:
+        return f"FakeGraph{suffix or ''}"
 
     def get_graph(self, *, xray: bool | int = False) -> Any:
         self.last_xray = xray
