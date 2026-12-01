@@ -698,41 +698,47 @@
             "title": "Output Schema"
           },
           "state_schema": {
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "additionalProperties": true,
-                  "type": "object"
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    {
+                      "items": {},
+                      "type": "array"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
-                {
-                  "items": {},
-                  "type": "array"
-                },
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "description": "JSON schema for the graph's state.",
-            "title": "State Schema",
-            "type": "object"
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "JSON schema for the graph's state, if available.",
+            "title": "State Schema"
           }
         },
         "required": [
-          "graph_id",
-          "state_schema"
+          "graph_id"
         ],
         "title": "GraphSchemaModel",
         "type": "object"

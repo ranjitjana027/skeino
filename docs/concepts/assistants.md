@@ -50,6 +50,33 @@ compiled graph: `input_schema`, `output_schema`, `state_schema`,
 `config_schema`, and `context_schema`. These are the JSON schemas clients use to
 build forms and validate input.
 
+`input_schema` and `output_schema` follow the graph's declared `input_schema=` /
+`output_schema=`. `state_schema` describes the channels the graph streams, each
+typed by the update it accepts:
+
+- For a `StateGraph`, this includes keys that the input and output schemas leave
+  out, and keys declared only on a node's own input schema.
+- Managed values, such as `RemainingSteps`, are omitted.
+- A functional API graph shows a single `__end__` property.
+
+Each schema is built on its own, so one that cannot be generated does not fail
+the request:
+
+| What cannot be generated | Result |
+| --- | --- |
+| `input_schema`, `output_schema`, `config_schema`, `context_schema` | that field is `null` |
+| one state channel's type | that `state_schema` property accepts any value |
+| `state_schema` as a whole | `null` |
+
+skeino logs a warning with the traceback for each such failure, naming the
+assistant and, for a subgraph, its namespace. A graph that declares no context
+schema also has a `null` `context_schema`.
+
+On Python 3.11, Pydantic cannot describe a `typing.TypedDict`. Where a graph
+uses one, the schemas built from it are `null`, and a state channel typed with it
+accepts any value. A `typing.TypedDict` context leaves both `context_schema` and
+`config_schema` `null`. Use `typing_extensions.TypedDict` to get them.
+
 ### Graph & subgraphs
 
 `GET /assistants/{id}/graph` returns the node/edge structure (with an optional
