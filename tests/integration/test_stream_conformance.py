@@ -10,7 +10,7 @@ The contract is the upstream LangGraph server's SSE protocol (what
 * payloads have the mode's shape; ``values``/``updates`` honour the graph's
   ``output_schema`` while ``__interrupt__`` always passes through.
 
-Known gaps are strict xfails tied to their issues (#113, #123, #124).
+Known gaps are strict xfails tied to their issues (#123, #124).
 """
 
 from __future__ import annotations
@@ -30,9 +30,6 @@ from tests.real_graphs import (
 
 Events = list[tuple[str, Any]]
 
-XFAIL_113 = pytest.mark.xfail(
-    strict=True, reason="#113: messages / messages-tuple streaming broken"
-)
 XFAIL_123 = pytest.mark.xfail(
     strict=True, reason="#123: subgraph event names are tuple reprs"
 )
@@ -98,9 +95,7 @@ def test_stream_is_framed_by_metadata_and_end(mode: str) -> None:
     assert events[-1][1]["status"] == "success"
 
 
-@pytest.mark.parametrize(
-    "mode", _mode_params({"messages", "messages-tuple"}, XFAIL_113)
-)
+@pytest.mark.parametrize("mode", ALL_MODES)
 def test_requested_mode_produces_only_its_own_events(mode: str) -> None:
     # ``custom`` needs a graph that writes to the stream; the rest use an LLM node.
     with real_client("writer" if mode == "custom" else "fake_llm") as client:
@@ -154,10 +149,10 @@ def test_debug_tasks_and_checkpoints_carry_their_shapes() -> None:
 
 def test_custom_dict_payload_is_forwarded() -> None:
     with real_client("writer") as client:
-        assert _data(_stream(client, ["custom"]), "custom") == [{"progress": 50}]
+        custom = _data(_stream(client, ["custom"]), "custom")
+    assert {"progress": 50} in custom
 
 
-@XFAIL_113
 def test_custom_non_dict_payload_is_forwarded() -> None:
     with real_client("writer") as client:
         custom = _data(_stream(client, ["custom"]), "custom")
@@ -167,7 +162,6 @@ def test_custom_non_dict_payload_is_forwarded() -> None:
 # --- message streaming (#113) ----------------------------------------------
 
 
-@XFAIL_113
 def test_messages_tuple_streams_message_chunks_with_metadata() -> None:
     with real_client("fake_llm") as client:
         chunks = _data(_stream(client, ["messages-tuple"]), "messages")
@@ -179,18 +173,61 @@ def test_messages_tuple_streams_message_chunks_with_metadata() -> None:
     assert "".join(m["content"] for m, _ in chunks) == FAKE_LLM_REPLY
 
 
-@XFAIL_113
 def test_messages_mode_streams_partial_messages() -> None:
     with real_client("fake_llm") as client:
         events = _stream(client, ["messages"])
     partials = _data(events, "messages/partial")
-    assert _data(events, "messages/metadata")
     assert partials[-1][0]["content"] == FAKE_LLM_REPLY
+    # Each partial carries the whole message so far, not just the new chunk.
+    contents = [p[0]["content"] for p in partials]
+    assert all(FAKE_LLM_REPLY.startswith(c) for c in contents)
+    assert contents == sorted(contents, key=len)
 
 
-@XFAIL_113
-def test_sdk_default_modes_stream_values_messages_and_custom() -> None:
-    """``langgraph-sdk`` / agent-chat-ui default: values + messages-tuple + custom."""
+def test_messages_mode_sends_metadata_once_per_message() -> None:
+    with real_client("fake_llm") as client:
+        events = _stream(client, ["messages"])
+    metadata = _data(events, "messages/metadata")
+    assert len(metadata) == 1
+    ((message_id, entry),) = metadata[0].items()
+    assert entry["metadata"]["langgraph_node"] == "call_model"
+    names = _names(events)
+    # Upstream sends the metadata just before the message's first partial.
+    assert names.index("messages/metadata") < names.index("messages/partial")
+    assert {p[0]["id"] for p in _data(events, "messages/partial")} == {message_id}
+
+
+def test_messages_mode_sends_a_whole_message_as_complete() -> None:
+    # ``echo`` returns a finished message rather than streaming LLM chunks.
+    with real_client("echo") as client:
+        events = _stream(client, ["messages"])
+    assert "messages/partial" not in _names(events)
+    (complete,) = _data(events, "messages/complete")
+    assert complete[0]["content"] == "echo: hi"
+    assert len(_data(events, "messages/metadata")) == 1
+
+
+def test_messages_tuple_streams_alongside_other_modes() -> None:
+    with real_client("fake_llm") as client:
+        events = _stream(client, ["updates", "messages-tuple"])
+    assert {"updates", "messages"} <= set(_names(events))
+    assert "".join(m["content"] for m, _ in _data(events, "messages")) == (
+        FAKE_LLM_REPLY
+    )
+
+
+def test_messages_tuple_wins_when_both_message_modes_are_requested() -> None:
+    with real_client("fake_llm") as client:
+        names = set(_names(_stream(client, ["messages", "messages-tuple"])))
+    assert "messages" in names
+    assert not names & {"messages/metadata", "messages/partial", "messages/complete"}
+
+
+def test_chat_ui_modes_stream_values_messages_and_custom() -> None:
+    """What the JS ``useStream`` / agent-chat-ui client requests.
+
+    The Python ``langgraph-sdk`` itself defaults to ``values``.
+    """
     with real_client("fake_llm") as client:
         names = set(_names(_stream(client, ["values", "messages-tuple", "custom"])))
     assert {"values", "messages"} <= names

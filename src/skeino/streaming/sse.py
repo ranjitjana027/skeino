@@ -9,12 +9,12 @@ STREAM_MAX_RETRIES: Final[int] = 3
 STREAM_RETRY_BACKOFF_SECS: Final[float] = 2.0
 
 
-def _json_dumps(payload: dict[str, JsonValue]) -> str:
+def _json_dumps(payload: JsonValue) -> str:
     """Serialize a JSON-safe payload for SSE output."""
     return json.dumps(payload, separators=(",", ":"))
 
 
-def sse_event(event: str, data: dict[str, JsonValue], event_id: int | None) -> str:
+def sse_event(event: str, data: JsonValue, event_id: int | None) -> str:
     """Format a server-sent event chunk.
 
     ``event_id`` of ``None`` omits the ``id:`` line — for an event synthesised
