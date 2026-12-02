@@ -1,13 +1,15 @@
 """Framework-free domain errors raised by skeino's core (#187).
 
-The core (``ops``, ``persistence``, ``streaming``, ...) raises these instead of
-an HTTP framework's exception type, so it can run under any web framework.
+The core (``ops``, ``persistence``) raises these instead of an HTTP
+framework's exception type, so it can run under any web framework.
 Each class names a kind of failure, never a status code: translating a failure
 into a transport response is the api edge's job
 (:mod:`skeino.api._errors` for FastAPI).
 
 Every error is constructed with one positional message; ``str(exc)`` is that
-message, and it is what a client sees, so it must not carry internal state.
+message, and it becomes the client-facing ``detail``, so it should not carry
+internal state. Exception: an ``OperationFailedError`` raised for a failed
+graph run relays that run's own error text (behaviour kept from before #187).
 """
 
 from __future__ import annotations
