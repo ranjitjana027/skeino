@@ -1,9 +1,10 @@
 """Core packages must not import a web framework (#187).
 
-skeino's core (ops, persistence, streaming, schemas, serialization, and the
-top-level ``errors`` module) is meant
-to run under any HTTP framework; only ``api/`` and ``app.py`` may import
-fastapi or starlette. This guard parses each core module's source and fails
+skeino's core (the targets in ``CORE``: ops, persistence, streaming, schemas,
+serialization, and the top-level modules they depend on) is meant to run
+under any HTTP framework, so none of it may import fastapi or starlette.
+``api/``, ``app.py`` and ``langgraph_json.py`` are the adapter/wiring layer
+and are not scanned. This guard parses each core module's source and fails
 on any such import.
 """
 
@@ -17,7 +18,18 @@ import pytest
 SRC = Path(__file__).resolve().parents[2] / "src" / "skeino"
 
 # Packages (directories) plus top-level core modules (single files).
-CORE = ["ops", "persistence", "streaming", "schemas", "serialization", "errors.py"]
+CORE = [
+    "ops",
+    "persistence",
+    "streaming",
+    "schemas",
+    "serialization",
+    "errors.py",
+    "concurrency.py",
+    "tracing.py",
+    "usage.py",
+    "config.py",
+]
 
 
 FRAMEWORKS = {"fastapi", "starlette"}
