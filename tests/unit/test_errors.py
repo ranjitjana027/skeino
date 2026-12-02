@@ -118,6 +118,14 @@ def test_errors_module_has_no_status_attribute() -> None:
         assert not hasattr(cls("x"), "status_code"), cls
 
 
+def test_error_takes_exactly_one_message() -> None:
+    assert str(NotFoundError("m")) == "m"
+    with pytest.raises(TypeError):
+        NotFoundError()  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        NotFoundError("a", "b")  # type: ignore[call-arg]
+
+
 def test_str_is_the_message() -> None:
     for cls in SUBCLASSES:
         assert str(cls("the message")) == "the message"

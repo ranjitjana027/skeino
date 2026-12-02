@@ -28,6 +28,10 @@ class SkeinoError(Exception):
     Raise a subclass; the base itself names no failure kind.
     """
 
+    def __init__(self, message: str) -> None:
+        """Take exactly one client-facing message, so mypy checks every raise."""
+        super().__init__(message)
+
 
 class NotFoundError(SkeinoError):
     """A referenced resource (thread, run, assistant, checkpoint) does not exist."""
