@@ -97,7 +97,8 @@ def _parse_last_event_id(value: str | None) -> int | None:
     ``-1`` — what the SDK's ``useStream`` sends to mean "from the beginning" —
     replays everything. Blank means no header. Anything else (including a
     negative id other than ``-1``) is a client bug, and replaying from a
-    guessed position would silently drop or repeat events, so it is a 422.
+    guessed position would silently drop or repeat events, so it raises
+    ``InvalidInputError``.
     """
     if value is None or not value.strip():
         return None
@@ -231,7 +232,7 @@ class RunOps:
         Mirrors the LangGraph SDK ``runs.join`` contract (returns the final
         graph state values). If the run is already terminal this returns at once.
         """
-        run = await self.get_run(thread_id, run_id)  # 404 if unknown
+        run = await self.get_run(thread_id, run_id)  # NotFoundError if unknown
         await self._await_admission(run_id)
         task = self._registry.get(run_id)
         if task is None:
@@ -262,15 +263,16 @@ class RunOps:
         """Cancel an in-flight run.
 
         ``action="interrupt"`` cancels the run and leaves it ``interrupted``;
-        ``action="rollback"`` cancels it and deletes the run row. Returns 409 if
-        the run is already terminal or has no task in this process to cancel.
+        ``action="rollback"`` cancels it and deletes the run row. Raises
+        ``ConflictError`` if the run is already terminal or has no task in this
+        process to cancel.
 
         ``rollback`` always waits for the task to fully unwind before deleting,
         regardless of ``wait`` — otherwise a still-running task could keep
         mutating thread state (and race the deletion with its own persistence)
         after the row is already gone.
         """
-        run = await self.get_run(thread_id, run_id)  # 404 if unknown
+        run = await self.get_run(thread_id, run_id)  # NotFoundError if unknown
         if run.status in _TERMINAL_STATUSES:
             raise ConflictError(
                 f"Run {run_id} is already {run.status}; nothing to cancel."
@@ -294,8 +296,8 @@ class RunOps:
         # Its ``CancelledError`` handler persists ``interrupted`` as it exits.
 
     async def delete_run(self, thread_id: str, run_id: str) -> None:
-        """Delete a terminal run row. Returns 409 if the run is still active."""
-        run = await self.get_run(thread_id, run_id)  # 404 if unknown
+        """Delete a terminal run row. Raises ConflictError if it is still active."""
+        run = await self.get_run(thread_id, run_id)  # NotFoundError if unknown
         if run.status not in _TERMINAL_STATUSES:
             raise ConflictError(
                 f"Run {run_id} is {run.status}; cancel it before deleting."
@@ -530,13 +532,15 @@ class RunOps:
           ``values`` event (no id), then ``end`` — or ``error`` if it failed.
         * A background run (``POST /runs``, which streams nothing): wait for
           it, then the same final-state events.
-        * A run that is in flight with no stream or task in this process: 409.
+        * A run that is in flight with no stream or task in this process:
+          ``ConflictError``.
 
-        Unknown thread, unknown run, or a run of another thread: 404. A
-        malformed ``Last-Event-ID``: 422. All are raised before the response
-        starts, so they arrive as real HTTP statuses.
+        Unknown thread, unknown run, or a run of another thread:
+        ``NotFoundError``. A malformed ``Last-Event-ID``: ``InvalidInputError``.
+        All are raised before the response starts, so the api edge can still
+        map them to HTTP statuses.
         """
-        run = await self.get_run(thread_id, run_id)  # 404 if unknown
+        run = await self.get_run(thread_id, run_id)  # NotFoundError if unknown
         after = _parse_last_event_id(last_event_id)
         # A run still being admitted has no event stream yet; once admitted it
         # has one to attach to.
@@ -955,7 +959,7 @@ class RunOps:
             )
         # if_not_exists is forced rather than honoured: the caller never sees
         # the thread id, so it cannot have created it, and the default
-        # ("reject") would 404 every stateless run.
+        # ("reject") would raise NotFoundError for every stateless run.
         return request.model_copy(update={"if_not_exists": "create"})
 
     async def _discard_thread(self, thread_id: str) -> None:
@@ -1336,15 +1340,16 @@ class RunOps:
         """Return ``(output, tokens)`` for a finished run.
 
         The output is filtered by the graph's output schema, as the stream is.
-        Raises 404 if the run row is gone (it can be deleted by a concurrent
-        ``cancel(action=rollback)`` or ``DELETE`` while a waiter/joiner is in
-        flight) and 500 if the run itself errored.
+        Raises ``NotFoundError`` if the run row is gone (it can be deleted by a
+        concurrent ``cancel(action=rollback)`` or ``DELETE`` while a
+        waiter/joiner is in flight) and ``OperationFailedError`` if the run
+        itself errored.
         """
         final = await self._metadata_store.fetch_run_row(thread_id, run_id)
         if final is None:
             raise NotFoundError(f"Run {run_id} not found for thread {thread_id}.")
         if str(final["status"]) == _RUN_ERROR:
-            raise OperationFailedError(final.get("error") or "Run failed.")
+            raise OperationFailedError(str(final.get("error") or "Run failed."))
         tokens = 0
         if task is not None and not task.cancelled():
             result = task.result()

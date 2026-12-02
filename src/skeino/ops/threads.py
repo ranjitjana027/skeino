@@ -334,13 +334,13 @@ class ThreadOps:
         return snapshots
 
     async def ensure_exists(self, thread_id: str) -> None:
-        """Raise 404 when a thread does not exist."""
+        """Raise ``NotFoundError`` when a thread does not exist."""
         row = await self._metadata_store.fetch_thread_row(thread_id)
         if row is None:
             raise NotFoundError(f"Thread {thread_id} not found.")
 
     async def require_row(self, thread_id: str) -> ThreadRow:
-        """Return an existing thread row or raise 404."""
+        """Return an existing thread row or raise ``NotFoundError``."""
         row = await self._metadata_store.fetch_thread_row(thread_id)
         if row is None:
             raise NotFoundError(f"Thread {thread_id} not found.")
@@ -412,7 +412,7 @@ class ThreadOps:
             # an error state: keep the stored status and surface the failure
             # with a traceback rather than masking it as status="error". Caught
             # broadly on purpose — this runs once per row in search(), so one
-            # unreadable checkpoint must not 500 the entire listing.
+            # unreadable checkpoint must not fail the entire listing.
             logger.error(
                 "Failed to load checkpoint for thread %s; returning stored "
                 "status %r with empty values",

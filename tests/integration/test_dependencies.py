@@ -1,5 +1,6 @@
 """Route handlers receive ops and settings through FastAPI dependencies."""
 
+import inspect
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -7,19 +8,37 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
-from skeino.api._request import get_settings, get_state, get_thread_ops
+from skeino.api._request import (
+    get_assistant_ops,
+    get_run_ops,
+    get_settings,
+    get_state,
+    get_thread_ops,
+)
 from skeino.config import SkeinoSettings
 from skeino.schemas import ThreadModel
 from tests.conftest import build_test_app
 
 
-def test_get_state_without_lifespan_raises() -> None:
+def test_dependency_providers_are_async() -> None:
+    # FastAPI runs a sync dependency in a threadpool; async ones run inline.
+    for provider in (
+        get_state,
+        get_thread_ops,
+        get_run_ops,
+        get_assistant_ops,
+        get_settings,
+    ):
+        assert inspect.iscoroutinefunction(provider), provider.__name__
+
+
+async def test_get_state_without_lifespan_raises() -> None:
     app = FastAPI()  # no lifespan, no state
     req = Request({"type": "http", "app": app})
     with pytest.raises(
         RuntimeError, match="skeino state missing: app lifespan not started"
     ):
-        get_state(req)
+        await get_state(req)
 
 
 def test_route_uses_injected_thread_ops() -> None:

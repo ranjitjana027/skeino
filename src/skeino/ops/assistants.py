@@ -159,7 +159,7 @@ class AssistantOps:
         Accepts a supported id, the configured default id, or the deterministic
         assistant UUID (compared by value, so any valid textual form — uppercase,
         URN, braces — matches). A syntactically-valid but unrelated UUID is *not*
-        accepted — it resolves to 404 via :meth:`ensure_supported`.
+        accepted — :meth:`ensure_supported` raises ``NotFoundError`` for it.
         """
         if assistant_id in self._supported_ids:
             return True

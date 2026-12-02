@@ -24,7 +24,7 @@ class SkeinoState:
     settings: SkeinoSettings
 
 
-def get_state(request: Request) -> SkeinoState:
+async def get_state(request: Request) -> SkeinoState:
     """Return the skeino state bundle from ``app.state.skeino``.
 
     Raises ``RuntimeError`` when the bundle is absent or of the wrong type,
@@ -36,24 +36,28 @@ def get_state(request: Request) -> SkeinoState:
     return state
 
 
-def get_thread_ops(state: Annotated[SkeinoState, Depends(get_state)]) -> ThreadOps:
+async def get_thread_ops(
+    state: Annotated[SkeinoState, Depends(get_state)],
+) -> ThreadOps:
     """Provide the app's ``ThreadOps`` to a route handler."""
     return state.thread_ops
 
 
-def get_run_ops(state: Annotated[SkeinoState, Depends(get_state)]) -> RunOps:
+async def get_run_ops(state: Annotated[SkeinoState, Depends(get_state)]) -> RunOps:
     """Provide the app's ``RunOps`` to a route handler."""
     return state.run_ops
 
 
-def get_assistant_ops(
+async def get_assistant_ops(
     state: Annotated[SkeinoState, Depends(get_state)],
 ) -> AssistantOps:
     """Provide the app's ``AssistantOps`` to a route handler."""
     return state.assistant_ops
 
 
-def get_settings(state: Annotated[SkeinoState, Depends(get_state)]) -> SkeinoSettings:
+async def get_settings(
+    state: Annotated[SkeinoState, Depends(get_state)],
+) -> SkeinoSettings:
     """Provide the app's ``SkeinoSettings`` to a route handler."""
     return state.settings
 
