@@ -2,15 +2,14 @@
 
 import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, TypeVar, cast
+from typing import Annotated, TypeVar
 from uuid import UUID
 
-from fastapi import HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, status
 from pydantic import BaseModel, ValidationError
 
-if TYPE_CHECKING:
-    from skeino.config import SkeinoSettings
-    from skeino.ops import AssistantOps, RunOps, ThreadOps
+from skeino.config import SkeinoSettings
+from skeino.ops import AssistantOps, RunOps, ThreadOps
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -19,15 +18,50 @@ ModelT = TypeVar("ModelT", bound=BaseModel)
 class SkeinoState:
     """Bundle of ops + settings attached to ``app.state.skeino`` on startup."""
 
-    thread_ops: "ThreadOps"
-    run_ops: "RunOps"
-    assistant_ops: "AssistantOps"
-    settings: "SkeinoSettings"
+    thread_ops: ThreadOps
+    run_ops: RunOps
+    assistant_ops: AssistantOps
+    settings: SkeinoSettings
 
 
 def get_state(request: Request) -> SkeinoState:
-    """Return the skeino state bundle from ``app.state.skeino``."""
-    return cast(SkeinoState, request.app.state.skeino)
+    """Return the skeino state bundle from ``app.state.skeino``.
+
+    Raises ``RuntimeError`` when the bundle is absent or of the wrong type,
+    which means the app's lifespan (``create_app``) never ran.
+    """
+    state = getattr(request.app.state, "skeino", None)
+    if not isinstance(state, SkeinoState):
+        raise RuntimeError("skeino state missing: app lifespan not started")
+    return state
+
+
+def get_thread_ops(state: Annotated[SkeinoState, Depends(get_state)]) -> ThreadOps:
+    """Provide the app's ``ThreadOps`` to a route handler."""
+    return state.thread_ops
+
+
+def get_run_ops(state: Annotated[SkeinoState, Depends(get_state)]) -> RunOps:
+    """Provide the app's ``RunOps`` to a route handler."""
+    return state.run_ops
+
+
+def get_assistant_ops(
+    state: Annotated[SkeinoState, Depends(get_state)],
+) -> AssistantOps:
+    """Provide the app's ``AssistantOps`` to a route handler."""
+    return state.assistant_ops
+
+
+def get_settings(state: Annotated[SkeinoState, Depends(get_state)]) -> SkeinoSettings:
+    """Provide the app's ``SkeinoSettings`` to a route handler."""
+    return state.settings
+
+
+ThreadOpsDep = Annotated[ThreadOps, Depends(get_thread_ops)]
+RunOpsDep = Annotated[RunOps, Depends(get_run_ops)]
+AssistantOpsDep = Annotated[AssistantOps, Depends(get_assistant_ops)]
+SettingsDep = Annotated[SkeinoSettings, Depends(get_settings)]
 
 
 def run_location(thread_id: UUID, run_id: UUID) -> str:
