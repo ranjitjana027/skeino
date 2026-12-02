@@ -12,10 +12,10 @@ from datetime import datetime
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from fastapi import HTTPException, status
 from langchain_core.utils.pydantic import create_model
 from langgraph import version as langgraph_version
 
+from skeino.errors import NotFoundError
 from skeino.schemas import (
     AssistantModel,
     AssistantSearchRequest,
@@ -174,10 +174,7 @@ class AssistantOps:
         """Validate that the requested assistant is available."""
         if self.matches(assistant_id):
             return
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Assistant {assistant_id!r} is not available.",
-        )
+        raise NotFoundError(f"Assistant {assistant_id!r} is not available.")
 
     def search(self, request: AssistantSearchRequest) -> list[AssistantModel]:
         """Return the singleton assistant when it matches the filters."""

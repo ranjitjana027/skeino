@@ -6,9 +6,9 @@ from datetime import datetime
 from typing import Any, Final
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException, status
 from pydantic import RootModel
 
+from skeino.errors import InvalidRequestError, NotFoundError
 from skeino.persistence import MetadataStoreProtocol, ThreadRow
 from skeino.schemas import (
     CheckpointConfigModel,
@@ -121,9 +121,8 @@ class ThreadOps:
         for superstep in request.supersteps:
             for update in superstep.updates:
                 if update.command is not None:
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Command-based supersteps are not supported.",
+                    raise InvalidRequestError(
+                        "Command-based supersteps are not supported."
                     )
                 await self._graph.aupdate_state(
                     {"configurable": {"thread_id": thread_id}},
@@ -338,19 +337,13 @@ class ThreadOps:
         """Raise 404 when a thread does not exist."""
         row = await self._metadata_store.fetch_thread_row(thread_id)
         if row is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Thread {thread_id} not found.",
-            )
+            raise NotFoundError(f"Thread {thread_id} not found.")
 
     async def require_row(self, thread_id: str) -> ThreadRow:
         """Return an existing thread row or raise 404."""
         row = await self._metadata_store.fetch_thread_row(thread_id)
         if row is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Thread {thread_id} not found.",
-            )
+            raise NotFoundError(f"Thread {thread_id} not found.")
         return row
 
     async def ensure_thread_for_run(
@@ -369,10 +362,7 @@ class ThreadOps:
                 )
             )
             return
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Thread {thread_id} not found.",
-        )
+        raise NotFoundError(f"Thread {thread_id} not found.")
 
     def _output_keys(self) -> frozenset[str] | None:
         """Return the graph's output schema field names, or None if not defined."""

@@ -1,6 +1,7 @@
 """Core packages must not import a web framework (#187).
 
-skeino's core (ops, persistence, streaming, schemas, serialization) is meant
+skeino's core (ops, persistence, streaming, schemas, serialization, and the
+top-level ``errors`` module) is meant
 to run under any HTTP framework; only ``api/`` and ``app.py`` may import
 fastapi or starlette. This guard parses each core module's source and fails
 on any such import.
@@ -15,21 +16,24 @@ import pytest
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "skeino"
 
-CORE = ["ops", "persistence", "streaming", "schemas", "serialization"]
+# Packages (directories) plus top-level core modules (single files).
+CORE = ["ops", "persistence", "streaming", "schemas", "serialization", "errors.py"]
 
 
 FRAMEWORKS = {"fastapi", "starlette"}
 
 
 def framework_imports(path: Path) -> list[str]:
-    """Return ``"<file>:<line> <module>"`` for each fastapi/starlette import under *path*.
+    """Return ``"<file>:<line> <module>"`` for each fastapi/starlette import in *path*.
 
+    *path* is a package directory (scanned recursively) or a single ``.py`` file.
     Parses source with ``ast`` so comments and strings never match; compares the
     top-level module name exactly so lookalikes (``fastapi_utils``) don't either.
     Relative imports (``from .x import y``) are local and skipped.
     """
     found: list[str] = []
-    for file in sorted(path.rglob("*.py")):
+    files = [path] if path.is_file() else sorted(path.rglob("*.py"))
+    for file in files:
         tree = ast.parse(file.read_text(), filename=str(file))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -60,23 +64,16 @@ def test_helper_ignores_lookalikes(tmp_path: Path) -> None:
     assert framework_imports(tmp_path) == []
 
 
-# ops still imports fastapi today: strict xfail, removed by Task 4.
-DIRTY = {"ops": "Task 4"}
+def test_helper_scans_a_single_file(tmp_path: Path) -> None:
+    # A file target must be scanned itself, not treated as an empty directory.
+    planted = tmp_path / "x.py"
+    planted.write_text("import fastapi\n")
+    assert len(framework_imports(planted)) == 1
 
 
-@pytest.mark.parametrize(
-    "pkg",
-    [
-        pytest.param(
-            p,
-            marks=pytest.mark.xfail(
-                strict=True, reason=f"#187: {DIRTY[p]} removes fastapi imports"
-            ),
-        )
-        if p in DIRTY
-        else p
-        for p in CORE
-    ],
-)
-def test_core_package_has_no_framework_import(pkg: str) -> None:
-    assert framework_imports(SRC / pkg) == []
+@pytest.mark.parametrize("target", CORE)
+def test_core_package_has_no_framework_import(target: str) -> None:
+    path = SRC / target
+    # A renamed or mistyped target would scan nothing and pass vacuously.
+    assert path.exists(), f"core target {path} does not exist"
+    assert framework_imports(path) == []
