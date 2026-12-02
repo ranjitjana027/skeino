@@ -8,6 +8,10 @@ repo_name: ranjitjana027/skeino
 edit_uri: edit/main/docs/
 copyright: Copyright &copy; Ranjit Jana — Apache-2.0
 
+# Internal design specs and plans live under docs/ but are not site pages.
+exclude_docs: |
+  superpowers/
+
 theme:
   name: material
   custom_dir: overrides
