@@ -8,8 +8,10 @@ into a transport response is the api edge's job
 
 Every error is constructed with one positional message; ``str(exc)`` is that
 message, and it becomes the client-facing ``detail``, so it should not carry
-internal state. Exception: an ``OperationFailedError`` raised for a failed
-graph run relays that run's own error text (behaviour kept from before #187).
+internal state. Exceptions, kept from before #187: during a stateless wait
+or batch run, any non-skeino exception (from the graph or the store) is
+relayed as an ``OperationFailedError`` carrying its own text, and a failed
+thread run relays its stored error text.
 """
 
 from __future__ import annotations

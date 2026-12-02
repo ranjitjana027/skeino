@@ -1,10 +1,11 @@
 """Core packages must not import a web framework (#187).
 
 skeino's core (the targets in ``CORE``: ops, persistence, streaming, schemas,
-serialization, and the top-level modules they depend on) is meant to run
-under any HTTP framework, so none of it may import fastapi or starlette.
-``api/``, ``app.py`` and ``langgraph_json.py`` are the adapter/wiring layer
-and are not scanned. This guard parses each core module's source and fails
+serialization, and the framework-free top-level modules ``errors``,
+``concurrency``, ``tracing``, ``usage`` and ``config``) is meant to run under
+any HTTP framework, so none of it may import fastapi or starlette.
+Everything else (``api/``, ``app.py``, ``langgraph_json.py``, ``registry.py``,
+``__init__.py``) is the adapter/wiring layer and is not scanned. This guard parses each core module's source and fails
 on any such import.
 """
 

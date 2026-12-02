@@ -35,7 +35,9 @@ as `api/` (thin) → `ops/` (logic) → `persistence/` + `streaming/`, with pyda
    `OperationFailedError`), never `HTTPException`; they are mapped to HTTP
    status codes only in `src/skeino/api/_errors.py`. Ops must never import
    fastapi or starlette (enforced by `tests/unit/test_core_boundary.py`). A
-   new error class needs a `STATUS_BY_ERROR` entry there. Read graph state via
+   new direct `SkeinoError` subclass (a new failure kind) needs a
+   `STATUS_BY_ERROR` entry there; a subclass of an existing kind inherits its
+   status, and an unmapped error answers a generic 500. Read graph state via
    `graph.aget_state` / write via `graph.aupdate_state`; build configs with
    `serialization.build_thread_config`.
 3. **Route** — add the endpoint in `src/skeino/api/<area>.py`. Keep it thin:
@@ -50,6 +52,7 @@ as `api/` (thin) → `ops/` (logic) → `persistence/` + `streaming/`, with pyda
    `async with await psycopg.AsyncConnection.connect(self._postgres_uri)`
    pattern, bind every value via `%s`) **and** `persistence/in_memory_store.py`.
    Also update `sqlite_store.py` and `mongo_store.py` when the contract changes.
+   Stores raise `skeino.errors` exceptions too, never `HTTPException`.
    Keep all implementations behaviourally identical.
 5. **Checkpointer** — graph state/history lives in `graph.checkpointer`
    (has `adelete_thread`, etc.); guard with `getattr` so it's optional.
