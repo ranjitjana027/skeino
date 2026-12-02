@@ -60,8 +60,8 @@ def test_helper_ignores_lookalikes(tmp_path: Path) -> None:
     assert framework_imports(tmp_path) == []
 
 
-# ops/persistence still import fastapi today: strict xfail, removed by Tasks 3 and 4.
-DIRTY = {"persistence": "Task 3", "ops": "Task 4"}
+# ops still imports fastapi today: strict xfail, removed by Task 4.
+DIRTY = {"ops": "Task 4"}
 
 
 @pytest.mark.parametrize(
