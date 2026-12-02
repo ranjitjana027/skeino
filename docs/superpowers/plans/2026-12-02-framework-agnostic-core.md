@@ -63,22 +63,39 @@ git commit -m "docs: framework-agnostic core design and plan (#187)"
 ```python
 CORE = ["ops", "persistence", "streaming", "schemas", "serialization"]
 
+
 def test_helper_detects_planted_import(tmp_path):
-    (tmp_path / "x.py").write_text("from starlette.responses import JSONResponse\nimport fastapi\n")
+    (tmp_path / "x.py").write_text(
+        "from starlette.responses import JSONResponse\nimport fastapi\n"
+    )
     assert len(framework_imports(tmp_path)) == 2
 
+
 def test_helper_ignores_lookalikes(tmp_path):
-    (tmp_path / "x.py").write_text("import fastapi_utils_like\n# import fastapi\ns = 'from fastapi import X'\n")
+    (tmp_path / "x.py").write_text(
+        "import fastapi_utils_like\n# import fastapi\ns = 'from fastapi import X'\n"
+    )
     assert framework_imports(tmp_path) == []
+
 
 # ops/persistence still import fastapi today: strict xfail, removed by Tasks 3 and 4.
 DIRTY = {"persistence": "Task 3", "ops": "Task 4"}
 
-@pytest.mark.parametrize("pkg", [
-    pytest.param(p, marks=pytest.mark.xfail(strict=True, reason=f"#187: {DIRTY[p]} removes fastapi imports"))
-    if p in DIRTY else p
-    for p in CORE
-])
+
+@pytest.mark.parametrize(
+    "pkg",
+    [
+        pytest.param(
+            p,
+            marks=pytest.mark.xfail(
+                strict=True, reason=f"#187: {DIRTY[p]} removes fastapi imports"
+            ),
+        )
+        if p in DIRTY
+        else p
+        for p in CORE
+    ],
+)
 def test_core_package_has_no_framework_import(pkg):
     assert framework_imports(SRC / pkg) == []
 ```
@@ -108,33 +125,46 @@ Note `fastapi_utils_like` must not match: compare `name.split(".")[0] in {"fasta
 - [ ] **Step 1: Write the failing tests** in `tests/unit/test_errors.py`:
 
 ```python
-@pytest.mark.parametrize(("exc_cls", "status"), [
-    (NotFoundError, 404), (ConflictError, 409), (InvalidRequestError, 400),
-    (InvalidInputError, 422), (OperationFailedError, 500),
-])
+@pytest.mark.parametrize(
+    ("exc_cls", "status"),
+    [
+        (NotFoundError, 404),
+        (ConflictError, 409),
+        (InvalidRequestError, 400),
+        (InvalidInputError, 422),
+        (OperationFailedError, 500),
+    ],
+)
 def test_error_maps_to_status_and_detail(exc_cls, status):
     # tiny FastAPI app, install_error_handlers, one route raising exc_cls("boom")
     assert resp.status_code == status
     assert resp.json() == {"detail": "boom"}
+
 
 def test_every_error_subclass_is_mapped():
     # every SkeinoError subclass defined in skeino.errors (inspect module members)
     for cls in subclasses:
         assert status_for(cls("x")) is not None
 
+
 def test_subclass_inherits_parent_status():
     class ThreadGone(NotFoundError): ...
+
     assert status_for(ThreadGone("x")) == 404
+
 
 def test_unmapped_error_is_loud_500(caplog):
     class Odd(SkeinoError): ...
+
     # route raises Odd("odd")
     assert resp.status_code == 500
     assert any(r.exc_info for r in caplog.records)
 
+
 def test_mapping_survives_mount():
     # root = FastAPI(); root.mount("/agent", skeino_like_app_with_handlers)
     assert client.get("/agent/boom").status_code == 404
+
 
 def test_errors_module_has_no_status_attribute():
     for cls in subclasses:
