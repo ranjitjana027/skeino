@@ -84,9 +84,17 @@ def test_build_thread_config_sets_thread_id_and_run_id() -> None:
         {"metadata": {"x": 1}},
         checkpoint=CheckpointConfigModel(checkpoint_ns="ns", checkpoint_id="cp1"),
         run_id=run_id,
+        assistant_id="uuid",
+        graph_id="agent",
     )
     configurable = cfg["configurable"]
     assert configurable["thread_id"] == "abc"
+    # A run from a checkpoint is told its assistant and graph like any other.
+    assert (configurable["assistant_id"], configurable["graph_id"]) == ("uuid", "agent")
+    assert (cfg["metadata"]["assistant_id"], cfg["metadata"]["graph_id"]) == (
+        "uuid",
+        "agent",
+    )
     assert configurable["checkpoint_ns"] == "ns"
     assert configurable["checkpoint_id"] == "cp1"
     assert cfg["run_id"] == UUID(run_id)
@@ -105,8 +113,16 @@ def test_build_thread_config_owns_the_run_identity() -> None:
             "configurable": {"run_id": "theirs"},
         },
         run_id=run_id,
+        assistant_id="uuid",
+        graph_id="agent",
     )
-    assert cfg["metadata"] == {"run_id": run_id, "thread_id": "abc", "tag": "t"}
+    assert cfg["metadata"] == {
+        "run_id": run_id,
+        "thread_id": "abc",
+        "assistant_id": "uuid",
+        "graph_id": "agent",
+        "tag": "t",
+    }
     assert cfg["configurable"]["run_id"] == run_id
 
 
@@ -222,3 +238,43 @@ def test_interrupt_serializes_to_its_fields_not_its_repr() -> None:
     assert isinstance(interrupts, list)
     assert interrupts[0]["value"] == {"action_requests": [{"name": "link_account"}]}
     assert "id" in interrupts[0]
+
+
+def test_build_thread_config_stamps_the_assistant_and_graph() -> None:
+    run_id = str(uuid4())
+    cfg = build_thread_config(
+        "abc",
+        {
+            "assistant_id": "top",
+            "configurable": {"assistant_id": "theirs", "graph_id": "theirs"},
+            "metadata": {"graph_id": "theirs", "tag": "t"},
+        },
+        run_id=run_id,
+        assistant_id="uuid",
+        graph_id="agent",
+    )
+    assert cfg["configurable"]["assistant_id"] == "uuid"
+    assert cfg["configurable"]["graph_id"] == "agent"
+    assert cfg["metadata"] == {
+        "run_id": run_id,
+        "thread_id": "abc",
+        "assistant_id": "uuid",
+        "graph_id": "agent",
+        "tag": "t",
+    }
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [{}, {"assistant_id": "uuid"}, {"graph_id": "agent"}],
+    ids=["neither", "assistant-only", "graph-only"],
+)
+def test_build_thread_config_requires_both_ids_for_a_run(ids: dict[str, str]) -> None:
+    with pytest.raises(ValueError, match="assistant_id and graph_id"):
+        build_thread_config("abc", {}, run_id=str(uuid4()), **ids)
+
+
+@pytest.mark.parametrize("ids", [{"assistant_id": "uuid"}, {"graph_id": "agent"}])
+def test_build_thread_config_takes_the_ids_only_for_a_run(ids: dict[str, str]) -> None:
+    with pytest.raises(ValueError, match="run_id"):
+        build_thread_config("abc", {}, **ids)

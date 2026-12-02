@@ -37,6 +37,7 @@ from langgraph.config import get_stream_writer
 from langgraph.func import entrypoint, task
 from langgraph.graph import START, StateGraph
 from langgraph.graph.message import add_messages
+from langgraph.runtime import Runtime
 from langgraph.types import Command, interrupt
 from pydantic import BaseModel
 
@@ -451,6 +452,28 @@ class PydanticAnswer(BaseModel):
     answer: str
 
 
+def build_identity_echo(checkpointer: Any) -> Any:
+    """Replies with the assistant and graph ids its node can see, as JSON."""
+
+    def reply(
+        state: MessagesState, config: RunnableConfig, runtime: Runtime[Any]
+    ) -> dict[str, Any]:
+        configurable = config["configurable"]
+        metadata = config["metadata"]
+        info = runtime.server_info
+        seen = {
+            "configurable": [configurable.get(k) for k in ("assistant_id", "graph_id")],
+            "metadata": [metadata.get(k) for k in ("assistant_id", "graph_id")],
+            "server_info": [info.assistant_id, info.graph_id] if info else None,
+        }
+        return {"messages": [AIMessage(json.dumps(seen))]}
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("reply", reply)
+    graph.add_edge(START, "reply")
+    return graph.compile(checkpointer=checkpointer)
+
+
 def build_plain_subgraph_messages(checkpointer: Any) -> Any:
     """A list-state subgraph of messages under a graph that hides nothing."""
     child = StateGraph(Annotated[list, add_messages])
@@ -619,6 +642,7 @@ GRAPHS: dict[str, Callable[[Any], Any]] = {
     "empty_output": build_empty_output,
     "plain_subgraph_messages": build_plain_subgraph_messages,
     "entrypoint_model": build_entrypoint_model,
+    "identity_echo": build_identity_echo,
     "metadata_node_cached": build_metadata_node_cached,
 }
 

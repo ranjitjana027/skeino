@@ -122,6 +122,18 @@ class AssistantOps:
         return self._assistant_uuid
 
     @property
+    def run_ids(self) -> dict[str, str]:
+        """The ``assistant_id`` and ``graph_id`` a run's config carries.
+
+        The same values ``GET /assistants/{id}`` reports, whichever id a request
+        named the assistant by.
+        """
+        return {
+            "assistant_id": str(self._assistant_uuid),
+            "graph_id": self._default_assistant_id,
+        }
+
+    @property
     def default_assistant_id(self) -> str:
         """Configured default assistant identifier."""
         return self._default_assistant_id
