@@ -1,5 +1,5 @@
 ---
-description: "Every skeino v1 HTTP endpoint: health and info, assistants, threads and runs, plus CORS settings."
+description: "Every skeino v1 HTTP endpoint: health and info, assistants, threads, runs and stateless runs, plus run status values."
 ---
 
 # HTTP endpoints (v1)
