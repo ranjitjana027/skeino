@@ -14,7 +14,9 @@
    ------------------------------------------------------------------------- */
 
 :root {
-  --sk-heading-font: "Space Grotesk", var(--md-text-font-family), sans-serif;
+  /* Plain stack: --md-text-font-family is set on body, not :root, so a var()
+     here would make the whole value invalid and drop Space Grotesk. */
+  --sk-heading-font: "Space Grotesk", "Inter", system-ui, sans-serif;
   --sk-radius: 12px;
 }
 
