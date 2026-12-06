@@ -17,8 +17,9 @@ graph. It is built to be:
 - **Modular** — `api`, `ops`, `persistence`, `streaming`, `serialization`
   are separate concerns with explicit dependencies.
 - **Pluggable** — checkpointers register themselves via a small
-  decorator-based registry; Postgres and in-memory ship out of the box,
-  Redis / Mongo / etc. can be added without touching `skeino` core.
+  decorator-based registry; in-memory is the default, Postgres, SQLite and
+  MongoDB are built-in schemes behind optional extras (`skeino[postgres]` etc.),
+  and others such as Redis can be added without touching `skeino` core.
 - **Two entry points** — programmatic `create_app(graphs={...})` and a
   high-level `from_langgraph_json("langgraph.json")` loader.
 
