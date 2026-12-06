@@ -65,6 +65,12 @@ right here in these docs.
 
 </div>
 
+## For AI agents
+
+Point your coding assistant at [`/llms.txt`](/llms.txt), an index of these
+docs, or [`/llms-full.txt`](/llms-full.txt), the docs in one Markdown file.
+Each page listed there also has a Markdown copy: add `index.md` to its URL.
+
 ## Status
 
 skeino is **stable** and follows semver. The supported public surface is

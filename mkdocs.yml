@@ -99,6 +99,36 @@ plugins:
             signature_crossrefs: true
             merge_init_into_class: true
             filters: ["!^_"]
+  # Agent-readable docs: /llms.txt (page index) and /llms-full.txt (every
+  # listed page as Markdown), plus a .md copy of each listed page.
+  - llmstxt:
+      full_output: llms-full.txt
+      preprocess: overrides/hooks/llmstxt_preprocess.py
+      markdown_description: >-
+        skeino is an open-source Python server (Apache 2.0) that serves any
+        LangGraph graph over the LangGraph server HTTP API, so LangGraph SDK
+        clients work against it. Install with `pip install skeino`; database
+        backends are extras (`skeino[postgres]`, `skeino[sqlite]`,
+        `skeino[mongodb]`). Entry points: `create_app` and
+        `from_langgraph_json`.
+      sections:
+        Start here:
+          - index.md: Overview, the two ways in, and project status
+          - getting-started.md: Install and serve a graph in minutes
+        Concepts:
+          - concepts/threads-and-runs.md: Threads, runs and their lifecycle
+          - concepts/streaming.md: Server-sent event streams and stream modes
+          - concepts/assistants.md: Assistants and graph selection
+          - concepts/persistence.md: Metadata stores and checkpointers
+          - concepts/configuration.md: SkeinoSettings and environment variables
+        How-to guides:
+          - guides/embedding-fastapi.md: Mount skeino in an existing FastAPI app
+          - guides/postgres.md: Durable state with Postgres
+          - guides/custom-checkpointer.md: Register your own checkpointer backend
+          - guides/deployment.md: Containers, workers and health checks
+        API reference:
+          - api-reference/http.md: Every HTTP endpoint
+          - api-reference/python.md: Python API (create_app, SkeinoSettings, ...)
 
 markdown_extensions:
   - admonition
