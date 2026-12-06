@@ -24,17 +24,26 @@ on:
       - "CHANGELOG.md"
       - ".github/workflows/docs.yml"
 
-# Allow only one concurrent deployment, skipping runs queued between the run
-# in-progress and latest queued. Do not cancel in-progress runs.
+# Least privilege by default; the deploy job grants itself the Pages scopes.
+permissions:
+  contents: read
+
+# Pushes to main share one "pages" group, so whole runs (build + deploy) go one
+# at a time and in order: a newer queued run replaces a pending one, and an
+# in-progress run is never cancelled. Each PR gets its own group, so a PR build
+# can never drop a pending main deploy; a newer push to the same PR cancels the
+# superseded build.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'push' && 'pages' || format('docs-pr-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v7
