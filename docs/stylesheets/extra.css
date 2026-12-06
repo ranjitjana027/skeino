@@ -314,7 +314,7 @@
 .md-footer__inner:not([hidden]) + .md-footer-meta {
   border-top: 1px solid var(--sk-line);
 }
-/* Compact footer: Material's prev/next links and copyright row are roomy. */
+/* Compact footer: tighter prev/next links, copyright and social rows. */
 .md-footer__link {
   margin-top: 0.4rem;
   margin-bottom: 0.2rem;

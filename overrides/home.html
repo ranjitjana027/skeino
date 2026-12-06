@@ -9,9 +9,10 @@
   mkdocs.yml), the contact band and the trademark notice. The same flag gates
   the managed-hosting wording in the hero and contact band. Styles: `.sk-home` in
   extra.css.
-  `{{ page.content }}` inside `block content` intentionally drops Material's
-  `.md-content__inner` wrapper (edit/permalink buttons), which the
-  `.sk-home__docs` styles rely on.
+  `block content` replaces Material's partials/content.html (page title and
+  edit/view buttons) with bare `{{ page.content }}`; Material's
+  `<article class="md-content__inner md-typeset">` wrapper (base.html) stays,
+  so Markdown components keep their `.md-typeset` styles.
 #}
 
 {% block hero %}
