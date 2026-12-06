@@ -25,7 +25,8 @@ graph. It is built to be:
 ## Install
 
 ```bash
-pip install skeino
+pip install skeino               # in-memory store only
+pip install 'skeino[postgres]'   # or [sqlite] / [mongodb] for durable state
 ```
 
 ## Quickstart

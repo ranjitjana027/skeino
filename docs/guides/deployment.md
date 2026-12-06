@@ -83,9 +83,9 @@ EXPOSE 8000
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
-If you only depend on the published package, a plain
-`pip install skeino` plus your app code is enough — Poetry is not required at
-runtime.
+If you only depend on the published package, `pip install skeino` with the
+extra for your backend (for example `pip install 'skeino[postgres]'`) plus your
+app code is enough — Poetry is not required at runtime.
 
 ## Health checks
 
