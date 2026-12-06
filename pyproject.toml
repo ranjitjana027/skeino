@@ -73,10 +73,13 @@ pytest-cov = ">=6.0.0"
 optional = true
 
 [tool.poetry.group.docs.dependencies]
-mkdocs-material = { version = ">=9.5.0", extras = ["imaging"] }
-mkdocstrings = { version = ">=0.26.0", extras = ["python"] }
-griffe-pydantic = ">=1.1.0"
-mkdocs-llmstxt = ">=0.3"
+# Docs-only, never shipped. Python >=3.11.5 because the fixed soupsieve
+# (pulled in through beautifulsoup4) needs it; without the marker Poetry
+# locks a vulnerable soupsieve for early 3.11 patch releases.
+mkdocs-material = { version = ">=9.5.0", extras = ["imaging"], python = ">=3.11.5" }
+mkdocstrings = { version = ">=0.26.0", extras = ["python"], python = ">=3.11.5" }
+griffe-pydantic = { version = ">=1.1.0", python = ">=3.11.5" }
+mkdocs-llmstxt = { version = ">=0.3", python = ">=3.11.5" }
 
 [tool.poetry.group.redis]
 optional = true
