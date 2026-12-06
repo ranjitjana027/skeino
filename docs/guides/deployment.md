@@ -83,9 +83,11 @@ EXPOSE 8000
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
-If you only depend on the published package, a plain
-`pip install skeino` plus your app code is enough — Poetry is not required at
-runtime.
+Declare skeino with the extra for your backend in your own `pyproject.toml`
+(for example `skeino = { version = "*", extras = ["postgres"] }`) so
+`poetry install` brings in the database driver, then re-run `poetry lock`. If
+you install with pip instead, `pip install 'skeino[postgres]'` (or your backend's extra)
+plus your app code is enough — Poetry is not required at runtime.
 
 ## Health checks
 

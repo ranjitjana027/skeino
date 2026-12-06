@@ -15,9 +15,13 @@ either the programmatic factory or a `langgraph.json` manifest.
 pip install skeino
 ```
 
-skeino pulls in FastAPI, Pydantic v2, LangGraph (+ the Postgres checkpointer),
-`psycopg`, and `uvicorn` as runtime dependencies, so a single install gives you
-everything needed to serve a graph.
+skeino pulls in FastAPI, Pydantic v2, LangGraph and `uvicorn`, which is
+everything needed to serve a graph with the in-memory store. Database backends
+are optional extras; install the one you use:
+
+```bash
+pip install 'skeino[postgres]'   # or 'skeino[sqlite]' / 'skeino[mongodb]'
+```
 
 ## Path A — Programmatic (`create_app`)
 

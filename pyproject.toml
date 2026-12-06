@@ -8,7 +8,7 @@ license = "Apache-2.0"
 readme = "README.md"
 homepage = "https://github.com/ranjitjana027/skeino"
 repository = "https://github.com/ranjitjana027/skeino"
-documentation = "https://ranjitjana027.github.io/skeino/"
+documentation = "https://skeino.dev/"
 keywords = ["langgraph", "fastapi", "server", "agents", "sse", "streaming", "checkpointer"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -76,6 +76,7 @@ optional = true
 mkdocs-material = { version = ">=9.5.0", extras = ["imaging"] }
 mkdocstrings = { version = ">=0.26.0", extras = ["python"] }
 griffe-pydantic = ">=1.1.0"
+mkdocs-llmstxt = ">=0.3"
 
 [tool.poetry.group.redis]
 optional = true

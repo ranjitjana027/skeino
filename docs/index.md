@@ -6,34 +6,6 @@ hide:
   - toc
 ---
 
-# skeino
-
-## Why skeino
-
-<div class="grid cards" markdown>
-
--   :material-puzzle: **Studio-compatible**
-
-    Implements the v1 HTTP surface — threads, runs, streaming/SSE, assistants,
-    health/info — that LangGraph SDK clients and Studio already speak.
-
--   :material-layers-triple: **Modular by design**
-
-    `api`, `ops`, `persistence`, `streaming`, and `serialization` are separate
-    concerns with explicit dependencies — easy to read, easy to extend.
-
--   :material-database-cog: **Pluggable persistence**
-
-    Checkpointers register through a small decorator-based registry. Postgres
-    and in-memory ship in the box; add Redis or Mongo without touching core.
-
--   :material-language-python: **Typed & documented**
-
-    Strict mypy and enforced docstrings across the package — so the
-    [Python API reference](api-reference/python.md) comes straight from source.
-
-</div>
-
 ## Two ways in
 
 === "Programmatic"
@@ -93,15 +65,21 @@ right here in these docs.
 
 </div>
 
+## For AI agents
+
+Point your coding assistant at [`/llms.txt`](/llms.txt), an index of these
+docs, or [`/llms-full.txt`](/llms-full.txt), the docs in one Markdown file.
+Each page listed there also has a Markdown copy: add `index.md` to its URL.
+
 ## Status
 
-skeino is **stable** (1.x, semver). The supported public surface is
+skeino is **stable** and follows semver. The supported public surface is
 [`create_app`][skeino.create_app], [`from_langgraph_json`][skeino.from_langgraph_json],
 [`SkeinoSettings`][skeino.SkeinoSettings], and [`GraphRegistry`][skeino.GraphRegistry].
 Sub-modules are importable for advanced use but aren't part of the stability
 contract. See the [changelog](changelog.md) for release history.
 
-Some `langgraph dev` features are intentionally **out of scope for v1**: no
-bundled web UI, no cron/webhook scheduling, no built-in auth, and no `/store/*`
+Some `langgraph dev` features are intentionally **out of scope**: no bundled
+web UI, no cron/webhook scheduling, no built-in auth, and no `/store/*`
 endpoints. skeino focuses on the core threads/runs/streaming/assistants surface
 that SDK clients depend on.

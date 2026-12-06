@@ -4,11 +4,11 @@
 [![Python versions](https://img.shields.io/pypi/pyversions/skeino.svg)](https://pypi.org/project/skeino/)
 [![codecov](https://codecov.io/gh/ranjitjana027/skeino/graph/badge.svg?branch=main)](https://codecov.io/gh/ranjitjana027/skeino)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-mkdocs--material-blue.svg)](https://ranjitjana027.github.io/skeino/)
+[![Docs](https://img.shields.io/badge/docs-mkdocs--material-blue.svg)](https://skeino.dev/)
 
 A reusable, embeddable replacement for the `langgraph dev` HTTP server.
 
-📖 **Full documentation: <https://ranjitjana027.github.io/skeino/>**
+📖 **Full documentation: <https://skeino.dev/>**
 
 `skeino` exposes the LangGraph Studio-compatible REST surface
 (threads, runs, streaming, assistants) over any user-supplied LangGraph
@@ -17,15 +17,18 @@ graph. It is built to be:
 - **Modular** — `api`, `ops`, `persistence`, `streaming`, `serialization`
   are separate concerns with explicit dependencies.
 - **Pluggable** — checkpointers register themselves via a small
-  decorator-based registry; Postgres and in-memory ship out of the box,
-  Redis / Mongo / etc. can be added without touching `skeino` core.
+  decorator-based registry; in-memory is the default, Postgres, SQLite and
+  MongoDB are built-in schemes behind optional extras (`skeino[postgres]` etc.),
+  Redis is built in but needs `langgraph-checkpoint-redis` installed yourself,
+  and other backends can be added without touching `skeino` core.
 - **Two entry points** — programmatic `create_app(graphs={...})` and a
   high-level `from_langgraph_json("langgraph.json")` loader.
 
 ## Install
 
 ```bash
-pip install skeino
+pip install skeino               # in-memory store only
+pip install 'skeino[postgres]'   # or [sqlite] / [mongodb] for durable state
 ```
 
 ## Quickstart

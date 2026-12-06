@@ -90,8 +90,8 @@ app = create_app(
 
 ## Connection notes
 
-- skeino depends on `psycopg` v3 (with the `binary` and `pool` extras), so no
-  separate driver install is needed.
+- The `postgres` extra installs `psycopg` v3 (with the `binary` and `pool`
+  extras), so no separate driver install is needed.
 - Use a connection string your network can reach from the server process. For
   managed Postgres, include `sslmode=require` (or your provider's equivalent) in
   the URI.
