@@ -1,3 +1,7 @@
+---
+description: "skeino's thread and run model: thread and run lifecycles, stateless runs, one run at a time per thread, and token usage."
+---
+
 # Threads & runs
 
 skeino models conversations the same way the LangGraph Platform does: a

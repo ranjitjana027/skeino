@@ -1,3 +1,7 @@
+---
+description: "skeino Python API from docstrings: create_app, SkeinoSettings and the rest of the public surface, request and response models, persistence and streaming."
+---
+
 # Python API
 
 This reference is generated from the source docstrings with

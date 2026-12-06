@@ -1,3 +1,7 @@
+---
+description: "Install skeino and run a LangGraph HTTP server, either from create_app in Python or from a langgraph.json manifest."
+---
+
 # Getting started
 
 This page takes you from an empty environment to a running skeino server, using

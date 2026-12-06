@@ -13,7 +13,13 @@
   edit/view buttons) with bare `{{ page.content }}`; Material's
   `<article class="md-content__inner md-typeset">` wrapper (base.html) stays,
   so Markdown components keep their `.md-typeset` styles.
+  `block htmltitle` uses docs/index.md's `title` as-is: Material would append
+  " - skeino", and that title already starts with the site name.
 #}
+
+{% block htmltitle %}
+<title>{{ page.meta.title | default(config.site_name) }}</title>
+{% endblock %}
 
 {% block hero %}
 <div class="sk-home">

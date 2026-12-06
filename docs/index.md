@@ -1,4 +1,5 @@
 ---
+description: "skeino is an open-source, embeddable HTTP server for LangGraph graphs: threads, runs, SSE streaming and assistants, a self-hosted replacement for langgraph dev."
 template: home.html
 title: skeino — an embeddable LangGraph HTTP server
 hide:

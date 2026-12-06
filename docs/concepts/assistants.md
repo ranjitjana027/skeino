@@ -1,3 +1,7 @@
+---
+description: "How skeino exposes LangGraph assistants: search, get, and the schema, graph and subgraph endpoints that SDK clients use."
+---
+
 # Assistants
 
 In the LangGraph Platform model, an **assistant** is a named, configured entry

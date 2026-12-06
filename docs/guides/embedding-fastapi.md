@@ -1,3 +1,7 @@
+---
+description: "Embed skeino in an existing FastAPI app: mount it as a sub-application or add your own routes, plus authentication and CORS."
+---
+
 # Embed in an existing FastAPI app
 
 `create_app` returns a standard `FastAPI` instance, so embedding skeino into a
