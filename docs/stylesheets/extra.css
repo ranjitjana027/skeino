@@ -1,282 +1,351 @@
 /* ===========================================================================
-   skeino — premium Material theme
-   Brand: deep indigo → violet. Headings in Space Grotesk, body in Inter.
+   skeino — calm theme from the skeino.dev canvas
+   One accent (teal), hairlines, generous spacing. Headings in Space Grotesk,
+   body in Inter, code in JetBrains Mono (the last two load via theme.font).
    =========================================================================== */
 
 @import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap");
 
+/* ---- Tokens ----------------------------------------------------------------
+   The --sk-* variables are the public palette: the home page (Task 3 section
+   below) uses only these. Material's own variables are mapped onto them.
+   ------------------------------------------------------------------------- */
+
 :root {
-  --skeino-indigo: #4f46e5;
-  --skeino-violet: #7c3aed;
-  --skeino-fuchsia: #c026d3;
-
-  /* Material primary/accent (palette: custom) */
-  --md-primary-fg-color: #4f46e5;
-  --md-primary-fg-color--light: #6366f1;
-  --md-primary-fg-color--dark: #4338ca;
-  --md-accent-fg-color: #7c3aed;
-  --md-accent-fg-color--transparent: rgba(124, 58, 237, 0.1);
-
-  --skeino-heading-font: "Space Grotesk", var(--md-text-font-family), sans-serif;
+  --sk-heading-font: "Space Grotesk", var(--md-text-font-family), sans-serif;
+  --sk-radius: 12px;
 }
 
-/* Headings get the display font for a more designed feel. */
+[data-md-color-scheme="default"] {
+  --sk-ground: #f6f6f3;
+  --sk-surface: #ffffff;
+  --sk-ink: #15171a;
+  --sk-muted: #4a5058;
+  --sk-line: #e4e5e1;
+  --sk-accent: #0b6e5b;
+  --sk-accent-hover: #084f42;
+  --sk-tint: #e1f0ec;
+  --sk-on-accent: #ffffff;
+}
+
+[data-md-color-scheme="slate"] {
+  --sk-ground: #15171a;
+  --sk-surface: #1d2024;
+  --sk-ink: #e8e9e6;
+  --sk-muted: #9ba1a9;
+  --sk-line: #2c3035;
+  --sk-accent: #7fd1bc;
+  --sk-accent-hover: #a8e3d3;
+  --sk-tint: #1c2f2a;
+  --sk-on-accent: #15171a;
+}
+
+[data-md-color-scheme="default"],
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: var(--sk-accent);
+  --md-primary-fg-color--light: var(--sk-accent);
+  --md-primary-fg-color--dark: var(--sk-accent-hover);
+  --md-primary-bg-color: var(--sk-on-accent);
+  --md-primary-bg-color--light: var(--sk-on-accent);
+  --md-accent-fg-color: var(--sk-accent-hover);
+  --md-accent-fg-color--transparent: var(--sk-tint);
+  --md-accent-bg-color: var(--sk-on-accent);
+
+  --md-default-bg-color: var(--sk-ground);
+  --md-default-fg-color: var(--sk-ink);
+  --md-default-fg-color--light: var(--sk-muted);
+  --md-default-fg-color--lighter: var(--sk-muted);
+  --md-default-fg-color--lightest: var(--sk-line);
+
+  --md-typeset-color: var(--sk-ink);
+  --md-typeset-a-color: var(--sk-accent);
+  --md-typeset-table-color: var(--sk-line);
+  --md-code-bg-color: var(--sk-surface);
+  --md-admonition-bg-color: var(--sk-surface);
+  --md-admonition-fg-color: var(--sk-ink);
+
+  --md-footer-bg-color: var(--sk-ground);
+  --md-footer-bg-color--dark: var(--sk-ground);
+  --md-footer-fg-color: var(--sk-ink);
+  --md-footer-fg-color--light: var(--sk-muted);
+  --md-footer-fg-color--lighter: var(--sk-muted);
+}
+
+/* ---- Type ----------------------------------------------------------------- */
+
 .md-typeset h1,
 .md-typeset h2,
-.md-typeset h3 {
-  font-family: var(--skeino-heading-font);
+.md-typeset h3,
+.md-typeset h4 {
+  font-family: var(--sk-heading-font);
   font-weight: 600;
   letter-spacing: -0.015em;
+  color: var(--sk-ink);
+}
+.md-typeset h1 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.md-typeset a:hover,
+.md-typeset a:focus {
+  color: var(--sk-accent-hover);
 }
 
-/* Tighten the brand wordmark in the header. */
+/* ---- Header: ground, ink, one hairline ------------------------------------ */
+
+.md-header,
+.md-header--shadow {
+  background-color: var(--sk-ground);
+  color: var(--sk-ink);
+  box-shadow: none;
+  border-bottom: 1px solid var(--sk-line);
+}
 .md-header__title {
-  font-family: var(--skeino-heading-font);
+  font-family: var(--sk-heading-font);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
+.md-header__button.md-logo,
+.md-nav__button.md-logo {
+  color: var(--sk-accent);
+}
+.md-header__button.md-logo svg,
+.md-nav__button.md-logo svg {
+  fill: none;
+  stroke: currentcolor;
+}
+.md-header .md-source {
+  color: var(--sk-muted);
+}
+.md-header .md-source:hover {
+  color: var(--sk-ink);
+}
+.md-progress {
+  background: var(--sk-accent);
+}
 
-/* ---- Buttons -------------------------------------------------------------- */
+/* Search box sits on the ground header: surface field with a hairline. */
+@media screen and (min-width: 60em) {
+  .md-search__form,
+  .md-search__form:hover {
+    background-color: var(--sk-surface);
+    border: 1px solid var(--sk-line);
+    border-radius: 8px;
+  }
+  .md-search__input {
+    color: var(--sk-ink);
+  }
+  .md-search__input::placeholder,
+  .md-search__input + .md-search__icon {
+    color: var(--sk-muted);
+  }
+  [data-md-toggle="search"]:checked ~ .md-header .md-search__form {
+    border-radius: 8px 8px 0 0;
+  }
+}
+.md-search__output {
+  border: 1px solid var(--sk-line);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+}
+.md-search-result__meta {
+  color: var(--sk-muted);
+  background-color: var(--sk-ground);
+}
+.md-search-result mark {
+  color: var(--sk-accent);
+}
 
-.md-typeset .md-button {
-  border-radius: 0.6rem;
+/* Mobile drawer title: same calm header, not a colour bar. */
+.md-nav--primary .md-nav__title[for="__drawer"] {
+  color: var(--sk-ink);
+  background-color: var(--sk-ground);
+  border-bottom: 1px solid var(--sk-line);
+}
+.md-nav__source {
+  color: var(--sk-ink);
+  background-color: var(--sk-surface);
+  border-bottom: 1px solid var(--sk-line);
+}
+
+/* ---- Sidebar and TOC: muted text, accent for the active item -------------- */
+
+.md-nav__link,
+.md-nav__item .md-nav__link {
+  color: var(--sk-muted);
+}
+.md-nav__link:hover,
+.md-nav__link:focus,
+.md-nav__item .md-nav__link:hover {
+  color: var(--sk-ink);
+}
+.md-nav__item .md-nav__link--active,
+.md-nav__item .md-nav__link--active code,
+.md-nav__link--passed.md-nav__link--active {
+  color: var(--sk-accent);
   font-weight: 600;
-  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
 }
-.md-typeset .md-button:hover {
-  transform: translateY(-1px);
+.md-nav__title {
+  color: var(--sk-ink);
+  font-weight: 600;
 }
-.md-typeset .md-button--primary {
-  background: linear-gradient(135deg, var(--skeino-indigo), var(--skeino-violet));
-  border-color: transparent;
-  color: #fff;
-  box-shadow: 0 8px 24px -10px rgba(79, 70, 229, 0.7);
-}
-.md-typeset .md-button--ghost {
-  border-color: transparent;
+.md-nav--secondary .md-nav__title {
   background: transparent;
+  box-shadow: none;
 }
 
-/* ===========================================================================
-   Hero
-   =========================================================================== */
-
-.skeino-hero {
-  position: relative;
-  overflow: hidden;
-  padding: 4.5rem 0 4rem;
-  color: #fff;
-  background:
-    radial-gradient(1200px 500px at 12% -10%, rgba(124, 58, 237, 0.55), transparent 60%),
-    radial-gradient(900px 500px at 100% 0%, rgba(192, 38, 211, 0.40), transparent 55%),
-    linear-gradient(135deg, #1e1b4b 0%, #312e81 45%, #4338ca 100%);
-}
-.skeino-hero::after {
-  /* subtle grid texture */
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-  background-size: 38px 38px;
-  -webkit-mask-image: radial-gradient(70% 60% at 30% 0%, #000 30%, transparent 80%);
-  mask-image: radial-gradient(70% 60% at 30% 0%, #000 30%, transparent 80%);
-  pointer-events: none;
-}
-.skeino-hero__grid {
-  display: grid;
-  grid-template-columns: 1.05fr 0.95fr;
-  gap: 2.5rem;
-  align-items: center;
-  position: relative;
-  z-index: 1;
-}
-.skeino-hero__eyebrow {
-  text-transform: uppercase;
-  letter-spacing: 0.16em;
-  font-size: 0.66rem;
-  font-weight: 700;
-  color: #c7d2fe;
-  margin: 0 0 0.8rem;
-}
-.skeino-hero__title {
-  font-family: var(--skeino-heading-font);
-  font-weight: 700;
-  font-size: 2.7rem;
-  line-height: 1.08;
-  letter-spacing: -0.02em;
-  margin: 0 0 1rem;
-  color: #fff;
-  background: linear-gradient(180deg, #fff 30%, #e0e7ff);
-  -webkit-background-clip: text;
-  background-clip: text;
-}
-.skeino-hero__lede {
-  font-size: 0.95rem;
-  line-height: 1.7;
-  color: #dbe2ff;
-  max-width: 34rem;
-  margin: 0 0 1.6rem;
-}
-.skeino-hero__lede code {
-  background: rgba(255, 255, 255, 0.14);
-  padding: 0.05rem 0.35rem;
-  border-radius: 0.3rem;
-}
-.skeino-hero__cta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.7rem;
-  margin-bottom: 1.6rem;
-}
-.skeino-hero__cta .md-button {
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.35);
-}
-.skeino-hero__cta .md-button--primary {
-  border-color: transparent;
-}
-.skeino-hero__cta .md-button--ghost:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
-.skeino-hero__pills {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-.skeino-hero__pills li {
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: #e0e7ff;
-  padding: 0.28rem 0.7rem;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(4px);
-}
-
-/* Code panel in the hero */
-.skeino-hero__panel {
-  position: relative;
-  z-index: 1;
-}
-.skeino-code {
-  border-radius: 0.9rem;
-  overflow: hidden;
-  background: #0b1020;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 30px 60px -25px rgba(0, 0, 0, 0.7);
-}
-.skeino-code__chrome {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.65rem 0.9rem;
-  background: rgba(255, 255, 255, 0.04);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-.skeino-code__chrome span {
-  width: 0.6rem;
-  height: 0.6rem;
-  border-radius: 50%;
-  background: #475569;
-}
-.skeino-code__chrome span:nth-child(1) { background: #ff5f56; }
-.skeino-code__chrome span:nth-child(2) { background: #ffbd2e; }
-.skeino-code__chrome span:nth-child(3) { background: #27c93f; }
-.skeino-code__chrome em {
-  margin-left: auto;
-  font-style: normal;
-  font-size: 0.7rem;
-  color: #94a3b8;
-  font-family: var(--md-code-font-family), monospace;
-}
-.skeino-code pre {
-  margin: 0;
-  padding: 1.1rem 1.2rem;
-  overflow-x: auto;
-  font-family: var(--md-code-font-family), monospace;
-  font-size: 0.78rem;
-  line-height: 1.7;
-  color: #e2e8f0;
-}
-.skeino-code .c { color: #64748b; font-style: italic; }
-.skeino-code .k { color: #c084fc; }
-.skeino-code .f { color: #60a5fa; }
-.skeino-code .s { color: #34d399; }
-.skeino-code__run {
-  padding: 0.7rem 1.2rem;
-  font-family: var(--md-code-font-family), monospace;
-  font-size: 0.74rem;
-  color: #a5b4fc;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(124, 58, 237, 0.08);
-}
-
-@media screen and (max-width: 76.1875em) {
-  .skeino-hero__grid { grid-template-columns: 1fr; }
-  .skeino-hero__title { font-size: 2.2rem; }
-  .skeino-hero__panel { order: -1; }
-}
-
-/* ===========================================================================
-   Landing body (feature cards from index.md)
-   =========================================================================== */
-
-.skeino-landing {
-  max-width: 60rem;
-  margin: 0 auto;
-  padding: 3rem 1.2rem 2rem;
-}
-.skeino-landing > h1:first-child {
-  /* hero already shows the name */
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-}
-
-/* Material "grid cards" polish */
-.md-typeset .grid.cards > ul > li,
-.md-typeset .grid > .card {
-  border-radius: 0.8rem;
-  border: 1px solid var(--md-default-fg-color--lightest);
-  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
-}
-.md-typeset .grid.cards > ul > li:hover {
-  transform: translateY(-3px);
-  border-color: var(--md-accent-fg-color);
-  box-shadow: 0 16px 36px -22px rgba(79, 70, 229, 0.6);
-}
-
-/* ===========================================================================
-   General polish
-   =========================================================================== */
+/* ---- Code ----------------------------------------------------------------- */
 
 .md-typeset pre > code {
-  border-radius: 0.55rem;
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-radius);
 }
-.md-typeset table:not([class]) {
-  border-radius: 0.55rem;
-  overflow: hidden;
-  box-shadow: 0 0 0 1px var(--md-default-fg-color--lightest);
+.md-typeset code {
+  border-radius: 6px;
 }
-.md-typeset table:not([class]) th {
-  background: var(--md-default-fg-color--lightest);
-  font-weight: 600;
+.md-typeset :not(pre) > code {
+  box-shadow: 0 0 0 1px var(--sk-line);
+}
+.md-typeset .highlight span.filename {
+  background-color: var(--sk-surface);
+  border: 1px solid var(--sk-line);
+  border-bottom: 0;
+  border-radius: var(--sk-radius) var(--sk-radius) 0 0;
+}
+.md-typeset .highlight span.filename + pre > code {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.md-clipboard {
+  color: var(--sk-muted);
+}
+.md-clipboard:hover {
+  color: var(--sk-accent);
 }
 
-/* mkdocstrings: make symbol headings a touch more prominent */
+/* ---- Admonitions: surface, hairline, no colour bar ------------------------- */
+
+[data-md-color-scheme] .md-typeset :is(.admonition, details) {
+  background-color: var(--sk-surface);
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-radius);
+  box-shadow: none;
+  font-size: 0.68rem;
+}
+[data-md-color-scheme] .md-typeset :is(.admonition, details) > :is(.admonition-title, summary) {
+  background-color: transparent;
+  border-bottom: 1px solid var(--sk-line);
+  font-weight: 600;
+}
+[data-md-color-scheme] .md-typeset details:not([open]) > summary {
+  border-bottom: 0;
+}
+
+/* ---- Tables --------------------------------------------------------------- */
+
+.md-typeset table:not([class]) {
+  background-color: var(--sk-surface);
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-radius);
+  overflow: hidden;
+  font-size: 0.7rem;
+}
+.md-typeset table:not([class]) th {
+  background-color: transparent;
+  font-weight: 600;
+  border-bottom: 1px solid var(--sk-line);
+}
+.md-typeset table:not([class]) td {
+  border-top: 1px solid var(--sk-line);
+}
+.md-typeset table:not([class]) tbody tr:hover {
+  background-color: var(--sk-ground);
+  box-shadow: none;
+}
+
+/* ---- Content tabs --------------------------------------------------------- */
+
+.md-typeset .tabbed-set {
+  background-color: var(--sk-surface);
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-radius);
+}
+.md-typeset .tabbed-labels {
+  box-shadow: 0 -1px var(--sk-line) inset;
+  padding: 0 0.8rem;
+}
+.md-typeset .tabbed-labels > label {
+  color: var(--sk-muted);
+}
+.md-typeset .tabbed-labels > label:hover {
+  color: var(--sk-ink);
+}
+.md-typeset .tabbed-set > input:checked + label,
+.md-typeset .tabbed-labels > label.tabbed-label--active {
+  color: var(--sk-accent);
+}
+.md-typeset .tabbed-content {
+  padding: 0 0.8rem;
+}
+
+/* ---- Buttons and cards (docs index) --------------------------------------- */
+
+.md-typeset .md-button {
+  border: 1px solid var(--sk-line);
+  border-radius: 8px;
+  color: var(--sk-ink);
+  font-weight: 600;
+  transition: color 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+.md-typeset .md-button:hover,
+.md-typeset .md-button:focus {
+  color: var(--sk-accent);
+  background-color: transparent;
+  border-color: var(--sk-accent);
+}
+.md-typeset .md-button--primary {
+  color: var(--sk-on-accent);
+  background-color: var(--sk-accent);
+  border-color: var(--sk-accent);
+}
+.md-typeset .md-button--primary:hover,
+.md-typeset .md-button--primary:focus {
+  color: var(--sk-on-accent);
+  background-color: var(--sk-accent-hover);
+  border-color: var(--sk-accent-hover);
+}
+
+.md-typeset .grid.cards > ul > li,
+.md-typeset .grid > .card {
+  background-color: var(--sk-surface);
+  border: 1px solid var(--sk-line);
+  border-radius: var(--sk-radius);
+  box-shadow: none;
+  transition: border-color 0.15s ease;
+}
+.md-typeset .grid.cards > ul > li:hover,
+.md-typeset .grid > .card:hover {
+  border-color: var(--sk-accent);
+  box-shadow: none;
+}
+
+/* ---- Footer --------------------------------------------------------------- */
+
+.md-footer,
+.md-footer-meta {
+  border-top: 1px solid var(--sk-line);
+}
+
+/* ---- Misc ----------------------------------------------------------------- */
+
+/* mkdocstrings: symbol headings a touch more prominent */
 .md-typeset .doc-heading code {
   font-size: 0.92em;
 }
 
-/* Scalar API explorer host fills the content area nicely */
+/* Scalar API explorer host fills the content area */
 .skeino-scalar {
   margin: 0 -0.8rem;
 }
+
+/* ---- Home (Task 3) -------------------------------------------------------- */
