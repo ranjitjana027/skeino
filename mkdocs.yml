@@ -60,6 +60,8 @@ extra_css:
   - stylesheets/extra.css
 
 extra:
+  # Managed-hosting (Skeino Cloud) copy on the home page; off until it ships.
+  skeino_cloud: false
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/ranjitjana027/skeino

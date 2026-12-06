@@ -6,6 +6,8 @@
   hero + features in the `hero` block, the docs content from docs/index.md in
   `content`, then Skeino Cloud, the contact band and the trademark notice in
   `footer`, above Material's shared footer. Styles: `.sk-home` in extra.css.
+  Everything about the managed offering (Cloud section, hero and contact-band
+  wording) shows only when `extra.skeino_cloud: true` in mkdocs.yml.
   `{{ page.content }}` inside `block content` intentionally drops Material's
   `.md-content__inner` wrapper (edit/permalink buttons), which the
   `.sk-home__docs` styles rely on.
@@ -20,7 +22,7 @@
       <p class="sk-home__lede">
         Skeino is an open-source server for any LangGraph graph. It turns your
         graphs into a ready-to-use HTTP API with threads, runs, streaming and
-        assistants, so you can self-host it anywhere, or soon let us run it for you.
+        assistants, so you can self-host it anywhere{% if config.extra.skeino_cloud %}, or soon let us run it for you{% endif %}.
       </p>
       <div class="sk-home__actions">
         <a class="sk-home__btn sk-home__btn--primary" href="mailto:hello@skeino.dev?subject=Interested%20in%20Skeino">Contact us</a>
@@ -84,6 +86,7 @@ app = create_app(
 
 {% block footer %}
 <div class="sk-home">
+  {% if config.extra.skeino_cloud %}
   <section class="sk-home__wrap sk-home__section" id="cloud">
     <h2 class="sk-home__h2">Self-host it, or let us run it</h2>
     <p class="sk-home__sub">The core stays open source. We're exploring a managed version for teams who'd rather not operate agent infrastructure themselves.</p>
@@ -111,11 +114,12 @@ app = create_app(
       </div>
     </div>
   </section>
+  {% endif %}
 
   <section class="sk-home__contact" id="contact">
     <div class="sk-home__contact-inner">
       <h2 class="sk-home__h2">Running LangGraph in production?</h2>
-      <p class="sk-home__sub">Tell us what you're building and what you'd need from a managed Skeino. We read every message.</p>
+      <p class="sk-home__sub">Tell us what you're building{% if config.extra.skeino_cloud %} and what you'd need from a managed Skeino{% endif %}. We read every message.</p>
       <a class="sk-home__btn sk-home__btn--light" href="mailto:hello@skeino.dev?subject=Interested%20in%20Skeino">Contact us</a>
       <p class="sk-home__write">or write to <a href="mailto:hello@skeino.dev">hello@skeino.dev</a></p>
     </div>
