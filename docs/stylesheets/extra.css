@@ -314,6 +314,19 @@
 .md-footer__inner:not([hidden]) + .md-footer-meta {
   border-top: 1px solid var(--sk-line);
 }
+/* Compact footer: Material's prev/next links and copyright row are roomy. */
+.md-footer__link {
+  margin-top: 0.4rem;
+  margin-bottom: 0.2rem;
+}
+.md-copyright {
+  padding-top: 0.2rem;
+  padding-bottom: 0.2rem;
+}
+.md-social {
+  padding-top: 0.3rem;
+  padding-bottom: 0.3rem;
+}
 
 /* ---- Misc ----------------------------------------------------------------- */
 
@@ -635,7 +648,7 @@
   box-sizing: border-box;
   max-width: 900px;
   margin: 0 auto;
-  padding: 96px 32px;
+  padding: 56px 32px;
   text-align: center;
 }
 .sk-home__contact .sk-home__h2 {
@@ -678,8 +691,8 @@
 
 /* Trademark notice, just above Material's shared footer */
 .sk-home__legal {
-  padding-top: 32px;
-  padding-bottom: 32px;
+  padding-top: 16px;
+  padding-bottom: 16px;
   color: var(--sk-muted);
   font-size: 13px;
 }
@@ -707,6 +720,6 @@
     grid-template-columns: 1fr;
   }
   .sk-home__contact-inner {
-    padding: 64px 20px;
+    padding: 40px 20px;
   }
 }
