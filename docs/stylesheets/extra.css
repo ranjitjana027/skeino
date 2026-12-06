@@ -511,8 +511,8 @@
 }
 .sk-home__code pre {
   margin: 0;
-  overflow-x: auto;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .sk-home__code code {
   font-family: var(--md-code-font-family), monospace;
@@ -628,6 +628,8 @@
 }
 .sk-home__plan-title {
   margin: 8px 0 18px;
+  color: inherit;
+  letter-spacing: normal;
   font-family: var(--sk-heading-font);
   font-size: clamp(28px, 3vw, 34px);
   font-weight: 700;
