@@ -29,10 +29,10 @@ permissions:
   contents: read
 
 # Pushes to main share one "pages" group, so whole runs (build + deploy) go one
-# at a time and in order: a newer queued run replaces a pending one, and an
-# in-progress run is never cancelled. Each PR gets its own group, so a PR build
-# can never drop a pending main deploy; a newer push to the same PR cancels the
-# superseded build.
+# at a time: a newer queued run replaces a pending one, and an in-progress run
+# is never cancelled. Each PR gets its own group, so a PR build can never drop
+# a pending main deploy; a newer push to the same PR cancels the superseded
+# build.
 concurrency:
   group: ${{ github.event_name == 'push' && 'pages' || format('docs-pr-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
