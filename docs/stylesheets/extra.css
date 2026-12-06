@@ -564,7 +564,7 @@
   margin-top: 0.8em;
 }
 
-/* Open source vs Skeino Cloud */
+/* Open source vs Skeino Cloud (rendered only when extra.skeino_cloud is true) */
 .sk-home__plans {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));

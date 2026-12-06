@@ -60,7 +60,8 @@ extra_css:
   - stylesheets/extra.css
 
 extra:
-  # Managed-hosting (Skeino Cloud) copy on the home page; off until it ships.
+  # Home-page managed-hosting (Skeino Cloud) copy: the Cloud section plus the
+  # hero and contact-band wording. Off until the managed offering ships.
   skeino_cloud: false
   social:
     - icon: fontawesome/brands/github

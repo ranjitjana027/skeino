@@ -4,10 +4,11 @@
   skeino.dev landing page (design: docs/superpowers/specs/2026-12-06-skeino-dev-docs-design.md).
   Material's header stays. Full-width bands live outside the content grid:
   hero + features in the `hero` block, the docs content from docs/index.md in
-  `content`, then Skeino Cloud, the contact band and the trademark notice in
-  `footer`, above Material's shared footer. Styles: `.sk-home` in extra.css.
-  Everything about the managed offering (Cloud section, hero and contact-band
-  wording) shows only when `extra.skeino_cloud: true` in mkdocs.yml.
+  `content`, then (only when `extra.skeino_cloud` is true in mkdocs.yml) the
+  open source vs Skeino Cloud section, the contact band and the trademark
+  notice in `footer`, above Material's shared footer. The same flag gates the
+  managed-hosting wording in the hero and contact band. Styles: `.sk-home` in
+  extra.css.
   `{{ page.content }}` inside `block content` intentionally drops Material's
   `.md-content__inner` wrapper (edit/permalink buttons), which the
   `.sk-home__docs` styles rely on.
