@@ -253,10 +253,6 @@
 .md-typeset table:not([class]) th {
   background-color: transparent;
   font-weight: 600;
-  border-bottom: 1px solid var(--sk-line);
-}
-.md-typeset table:not([class]) td {
-  border-top: 1px solid var(--sk-line);
 }
 .md-typeset table:not([class]) tbody tr:hover {
   background-color: var(--sk-ground);
@@ -280,9 +276,11 @@
 .md-typeset .tabbed-labels > label:hover {
   color: var(--sk-ink);
 }
-.md-typeset .tabbed-set > input:checked + label,
-.md-typeset .tabbed-labels > label.tabbed-label--active {
-  color: var(--sk-accent);
+/* Material colours the active label and the sliding indicator with
+   --md-default-fg-color (via :checked ~ .tabbed-labels > :nth-child(n));
+   re-point it at the accent inside the label row only. */
+.md-typeset .tabbed-labels {
+  --md-default-fg-color: var(--sk-accent);
 }
 .md-typeset .tabbed-content {
   padding: 0 0.8rem;
@@ -331,8 +329,10 @@
 
 /* ---- Footer --------------------------------------------------------------- */
 
+/* One hairline on top; a second only between a visible prev/next row and
+   the meta row, so the lines never stack. */
 .md-footer,
-.md-footer-meta {
+.md-footer__inner:not([hidden]) + .md-footer-meta {
   border-top: 1px solid var(--sk-line);
 }
 
@@ -349,3 +349,383 @@
 }
 
 /* ---- Home (Task 3) -------------------------------------------------------- */
+
+/* The landing sections sit outside .md-typeset (in Material's hero and footer
+   blocks), so they carry their own type scale in px, as on the canvas.
+   The code card and contact band are dark in light mode; in dark mode they
+   use the surface with a hairline so they never melt into the ground. */
+
+[data-md-color-scheme="default"] .sk-home {
+  --sk-home-card: #fbfbf9;
+  --sk-home-cloud: #f0f7f5;
+  --sk-home-dark: #15171a;
+  --sk-home-dark-line: #15171a;
+  --sk-home-shadow: 0 24px 60px rgba(21, 23, 26, 0.18);
+}
+[data-md-color-scheme="slate"] .sk-home {
+  --sk-home-card: var(--sk-surface);
+  --sk-home-cloud: var(--sk-tint);
+  --sk-home-dark: var(--sk-surface);
+  --sk-home-dark-line: var(--sk-line);
+  --sk-home-shadow: none;
+}
+
+.sk-home {
+  color: var(--sk-ink);
+  font-family: var(--md-text-font-family), system-ui, sans-serif;
+  font-size: 17px;
+  line-height: 1.6;
+}
+:where(.sk-home) p {
+  margin: 0;
+}
+.sk-home__wrap {
+  box-sizing: border-box;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding-left: 32px;
+  padding-right: 32px;
+}
+.sk-home__section {
+  padding-top: 88px;
+  padding-bottom: 88px;
+}
+
+/* Hero */
+.sk-home__hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 56px;
+  padding-top: 72px;
+  padding-bottom: 88px;
+}
+.sk-home__intro {
+  flex: 1 1 480px;
+  min-width: 0;
+}
+.sk-home__badge {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 24px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--sk-tint);
+  color: var(--sk-accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.sk-home__title {
+  margin: 0 0 22px;
+  font-family: var(--sk-heading-font);
+  font-size: clamp(38px, 5.2vw, 60px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--sk-ink);
+}
+.sk-home__lede {
+  max-width: 560px;
+  margin-bottom: 36px;
+  color: var(--sk-muted);
+  font-size: clamp(18px, 1.6vw, 20px);
+}
+.sk-home__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+.sk-home__install {
+  margin-top: 28px;
+}
+.sk-home__install code {
+  font-family: var(--md-code-font-family), monospace;
+  font-size: 15px;
+  color: var(--sk-muted);
+  background: none;
+}
+
+/* Buttons: real links, at least 44px tall */
+.sk-home__btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 12px 24px;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: none;
+  transition: color 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+.sk-home__btn--primary {
+  background: var(--sk-accent);
+  border-color: var(--sk-accent);
+  color: var(--sk-on-accent);
+}
+.sk-home__btn--primary:hover,
+.sk-home__btn--primary:focus-visible {
+  background: var(--sk-accent-hover);
+  border-color: var(--sk-accent-hover);
+  color: var(--sk-on-accent);
+}
+.sk-home__btn--outline {
+  border-color: var(--sk-line);
+  color: var(--sk-ink);
+}
+.sk-home__btn--outline:hover,
+.sk-home__btn--outline:focus-visible {
+  border-color: var(--sk-accent);
+  color: var(--sk-accent);
+}
+.sk-home__btn:focus-visible {
+  outline: 2px solid var(--sk-accent);
+  outline-offset: 2px;
+}
+
+/* Hero code card */
+.sk-home__code {
+  flex: 1 1 460px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 26px 28px;
+  border: 1px solid var(--sk-home-dark-line);
+  border-radius: 18px;
+  background: var(--sk-home-dark);
+  box-shadow: var(--sk-home-shadow);
+}
+.sk-home__dots {
+  display: flex;
+  gap: 7px;
+  margin-bottom: 20px;
+}
+.sk-home__dots span {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #3a3f45;
+}
+.sk-home__code pre {
+  margin: 0;
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+.sk-home__code code {
+  font-family: var(--md-code-font-family), monospace;
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: #d8dce0;
+  background: none;
+}
+.sk-home__code .k {
+  color: #7fd1bc;
+}
+.sk-home__code .s {
+  color: #f2c38b;
+}
+.sk-home__code .c {
+  color: #8a929b;
+}
+
+/* Section headings */
+.sk-home__h2 {
+  margin: 0 0 12px;
+  font-family: var(--sk-heading-font);
+  font-size: clamp(30px, 3.4vw, 40px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: inherit;
+}
+.sk-home__sub {
+  max-width: 680px;
+  margin-bottom: 48px;
+  color: var(--sk-muted);
+  font-size: 18px;
+}
+.sk-home__h3 {
+  margin: 16px 0 8px;
+  font-family: var(--sk-heading-font);
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--sk-ink);
+}
+
+/* Features band */
+.sk-home__band {
+  background: var(--sk-surface);
+  border-top: 1px solid var(--sk-line);
+  border-bottom: 1px solid var(--sk-line);
+}
+.sk-home__features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 20px;
+}
+.sk-home__card {
+  padding: 28px;
+  border: 1px solid var(--sk-line);
+  border-radius: 16px;
+  background: var(--sk-home-card);
+}
+.sk-home__card p {
+  color: var(--sk-muted);
+  font-size: 16px;
+}
+.sk-home__icon {
+  display: block;
+  color: var(--sk-accent);
+}
+
+/* Docs content from index.md, between the bands */
+.sk-home__docs > h2:first-child {
+  margin-top: 0.8em;
+}
+
+/* Open source vs Skeino Cloud */
+.sk-home__plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 24px;
+}
+.sk-home__plan {
+  padding: 36px;
+  border: 1px solid var(--sk-line);
+  border-radius: 18px;
+  background: var(--sk-surface);
+}
+.sk-home__plan--cloud {
+  border: 2px solid var(--sk-accent);
+  background: var(--sk-home-cloud);
+}
+.sk-home__eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: var(--sk-muted);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.sk-home__eyebrow--accent {
+  color: var(--sk-accent);
+}
+.sk-home__pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--sk-accent);
+  color: var(--sk-on-accent);
+  font-size: 12px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.sk-home__plan-title {
+  margin: 8px 0 18px;
+  font-family: var(--sk-heading-font);
+  font-size: clamp(28px, 3vw, 34px);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.sk-home__plan ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 28px;
+  padding-left: 20px;
+  color: var(--sk-muted);
+  font-size: 16px;
+}
+
+/* Contact band */
+.sk-home__contact {
+  background: var(--sk-home-dark);
+  border-top: 1px solid var(--sk-home-dark-line);
+  border-bottom: 1px solid var(--sk-home-dark-line);
+  color: #f6f6f3;
+}
+.sk-home__contact-inner {
+  box-sizing: border-box;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 96px 32px;
+  text-align: center;
+}
+.sk-home__contact .sk-home__h2 {
+  margin-bottom: 16px;
+  font-size: clamp(32px, 3.8vw, 44px);
+}
+.sk-home__contact .sk-home__sub {
+  max-width: 620px;
+  margin: 0 auto 36px;
+  color: #b9bec4;
+  font-size: 19px;
+}
+.sk-home__btn--light {
+  min-height: 56px;
+  padding: 14px 32px;
+  background: #7fd1bc;
+  border-color: #7fd1bc;
+  color: #0e1a17;
+  font-size: 18px;
+  font-weight: 700;
+}
+.sk-home__btn--light:hover,
+.sk-home__btn--light:focus-visible {
+  background: #a8e3d3;
+  border-color: #a8e3d3;
+  color: #0e1a17;
+}
+.sk-home__write {
+  margin-top: 22px;
+  color: #b9bec4;
+  font-size: 15px;
+}
+.sk-home__write a {
+  color: #7fd1bc;
+  text-decoration: underline;
+}
+.sk-home__write a:hover {
+  color: #a8e3d3;
+}
+
+/* Trademark notice, just above Material's shared footer */
+.sk-home__legal {
+  padding-top: 32px;
+  padding-bottom: 32px;
+  color: var(--sk-muted);
+  font-size: 13px;
+}
+
+@media screen and (max-width: 600px) {
+  .sk-home__wrap {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .sk-home__section,
+  .sk-home__hero {
+    padding-top: 56px;
+    padding-bottom: 56px;
+  }
+  .sk-home__hero {
+    gap: 40px;
+  }
+  .sk-home__code {
+    padding: 20px;
+  }
+  .sk-home__plan {
+    padding: 28px 24px;
+  }
+  .sk-home__plans {
+    grid-template-columns: 1fr;
+  }
+  .sk-home__contact-inner {
+    padding: 64px 20px;
+  }
+}
