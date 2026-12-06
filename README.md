@@ -19,7 +19,8 @@ graph. It is built to be:
 - **Pluggable** — checkpointers register themselves via a small
   decorator-based registry; in-memory is the default, Postgres, SQLite and
   MongoDB are built-in schemes behind optional extras (`skeino[postgres]` etc.),
-  and others such as Redis can be added without touching `skeino` core.
+  Redis is built in but needs `langgraph-checkpoint-redis` installed yourself,
+  and other backends can be added without touching `skeino` core.
 - **Two entry points** — programmatic `create_app(graphs={...})` and a
   high-level `from_langgraph_json("langgraph.json")` loader.
 

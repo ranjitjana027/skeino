@@ -2,7 +2,8 @@
 
 skeino selects a checkpointer by **URI scheme** from a registry. In-memory is
 the default; Postgres, SQLite and MongoDB are built-in schemes that need their
-extra (`skeino[postgres]`, `skeino[sqlite]`, `skeino[mongodb]`). You can
+extra (`skeino[postgres]`, `skeino[sqlite]`, `skeino[mongodb]`); Redis is
+also built in but needs `langgraph-checkpoint-redis` installed separately. You can
 register any other backend without modifying skeino, as long as it can produce
 a LangGraph `BaseCheckpointSaver`.
 
