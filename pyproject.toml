@@ -75,7 +75,8 @@ optional = true
 [tool.poetry.group.docs.dependencies]
 # Docs-only, never shipped. Python >=3.11.5 because the fixed soupsieve
 # (pulled in through beautifulsoup4) needs it; without the marker Poetry
-# locks a vulnerable soupsieve for early 3.11 patch releases.
+# locks a vulnerable soupsieve for all of Python 3.11. Below 3.11.5,
+# `poetry install --with docs` installs nothing for this group.
 mkdocs-material = { version = ">=9.5.0", extras = ["imaging"], python = ">=3.11.5" }
 mkdocstrings = { version = ">=0.26.0", extras = ["python"], python = ">=3.11.5" }
 griffe-pydantic = { version = ">=1.1.0", python = ">=3.11.5" }
