@@ -1,3 +1,7 @@
+---
+description: "Write a custom checkpointer for skeino and register it under its own URI scheme, without changing skeino's core."
+---
+
 # Write a custom checkpointer
 
 skeino selects a checkpointer by **URI scheme** from a registry. In-memory is

@@ -1,3 +1,7 @@
+---
+description: "Set up PostgreSQL persistence for skeino so threads, runs and graph state survive restarts."
+---
+
 # Set up Postgres persistence
 
 By default skeino keeps everything in memory, which is great for development but

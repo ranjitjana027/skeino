@@ -1,3 +1,7 @@
+---
+description: "Deploy skeino in production: ASGI server, Postgres, CORS, authentication, containers, health checks and observability."
+---
+
 # Deploy skeino
 
 skeino is a standard ASGI (FastAPI) application, so it deploys like any other

@@ -1,4 +1,5 @@
 ---
+description: "Interactive explorer for the skeino HTTP API, built from skeino's OpenAPI schema."
 title: API explorer
 hide:
   - toc

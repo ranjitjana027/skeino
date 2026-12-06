@@ -1,3 +1,7 @@
+---
+description: "Every skeino v1 HTTP endpoint: health and info, assistants, threads and runs, plus CORS settings."
+---
+
 # HTTP endpoints (v1)
 
 skeino exposes four route groups — **health/info**, **assistants**, **threads**,

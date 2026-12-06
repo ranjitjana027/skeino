@@ -1,3 +1,7 @@
+---
+description: "Python API reference for skeino, generated from docstrings: create_app, SkeinoSettings, from_langgraph_json and GraphRegistry."
+---
+
 # Python API
 
 This reference is generated from the source docstrings with

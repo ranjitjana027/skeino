@@ -1,3 +1,7 @@
+---
+description: "How skeino streams runs over Server-Sent Events: event sequence, stream modes, joining a run stream, disconnects and resilience."
+---
+
 # Streaming (SSE)
 
 `POST /threads/{thread_id}/runs/stream` executes a run and streams its progress
