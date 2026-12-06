@@ -109,8 +109,9 @@ plugins:
         LangGraph graph over the LangGraph server HTTP API, so LangGraph SDK
         clients work against it. Install with `pip install skeino`; database
         backends are extras (`skeino[postgres]`, `skeino[sqlite]`,
-        `skeino[mongodb]`). Entry points: `create_app` and
-        `from_langgraph_json`.
+        `skeino[mongodb]`); Redis is built in but needs
+        `langgraph-checkpoint-redis` installed separately. Entry points:
+        `create_app` and `from_langgraph_json`.
       sections:
         Start here:
           - index.md: Overview, the two ways in, and project status
@@ -120,7 +121,7 @@ plugins:
           - concepts/streaming.md: Server-sent event streams and stream modes
           - concepts/assistants.md: Assistants and graph selection
           - concepts/persistence.md: Metadata stores and checkpointers
-          - concepts/configuration.md: SkeinoSettings and environment variables
+          - concepts/configuration.md: SkeinoSettings (code-only, no env-var binding) and langgraph.json
         How-to guides:
           - guides/embedding-fastapi.md: Mount skeino in an existing FastAPI app
           - guides/postgres.md: Durable state with Postgres
