@@ -1,5 +1,5 @@
 /* ===========================================================================
-   skeino — calm theme from the skeino.dev canvas
+   skeino — calm theme for skeino.dev
    One accent (teal), hairlines, generous spacing. Headings in Space Grotesk,
    body in Inter, code in JetBrains Mono (the last two load via theme.font).
    =========================================================================== */
@@ -7,8 +7,10 @@
 @import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap");
 
 /* ---- Tokens ----------------------------------------------------------------
-   The --sk-* variables are the public palette: the home page (Task 3 section
-   below) uses only these. Material's own variables are mapped onto them.
+   The --sk-* variables are the shared palette; Material's own variables are
+   mapped onto them. The home page (".sk-home" section below) builds on them
+   and adds --sk-home-* tokens plus fixed colours for the always-dark code card
+   and contact band. Design: docs/superpowers/specs/2026-12-06-skeino-dev-docs-design.md.
    ------------------------------------------------------------------------- */
 
 :root {
@@ -286,32 +288,7 @@
   padding: 0 0.8rem;
 }
 
-/* ---- Buttons and cards (docs index) --------------------------------------- */
-
-.md-typeset .md-button {
-  border: 1px solid var(--sk-line);
-  border-radius: 8px;
-  color: var(--sk-ink);
-  font-weight: 600;
-  transition: color 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
-}
-.md-typeset .md-button:hover,
-.md-typeset .md-button:focus {
-  color: var(--sk-accent);
-  background-color: transparent;
-  border-color: var(--sk-accent);
-}
-.md-typeset .md-button--primary {
-  color: var(--sk-on-accent);
-  background-color: var(--sk-accent);
-  border-color: var(--sk-accent);
-}
-.md-typeset .md-button--primary:hover,
-.md-typeset .md-button--primary:focus {
-  color: var(--sk-on-accent);
-  background-color: var(--sk-accent-hover);
-  border-color: var(--sk-accent-hover);
-}
+/* ---- Cards ---------------------------------------------------------------- */
 
 .md-typeset .grid.cards > ul > li,
 .md-typeset .grid > .card {
@@ -348,10 +325,10 @@
   margin: 0 -0.8rem;
 }
 
-/* ---- Home (Task 3) -------------------------------------------------------- */
+/* ---- Home (.sk-home) ------------------------------------------------------ */
 
 /* The landing sections sit outside .md-typeset (in Material's hero and footer
-   blocks), so they carry their own type scale in px, as on the canvas.
+   blocks), so they carry their own px type scale instead of inheriting Material's.
    The code card and contact band are dark in light mode; in dark mode they
    use the surface with a hairline so they never melt into the ground. */
 
@@ -446,7 +423,7 @@
   background: none;
 }
 
-/* Buttons: real links, at least 44px tall */
+/* Buttons: real links, 48px tall */
 .sk-home__btn {
   box-sizing: border-box;
   display: inline-flex;

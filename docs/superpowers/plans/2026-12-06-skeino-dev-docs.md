@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+Status: implemented on docs/skeino-dev.
+
 **Goal:** Serve the docs at skeino.dev with the landing canvas's calm look on the home page and every docs page.
 
 **Architecture:** Same MkDocs Material site, same Pages workflow. `mkdocs.yml` gets the new `site_url`, logo and exclusions; `docs/stylesheets/extra.css` is rewritten around the canvas tokens; `overrides/home.html` is rewritten to the canvas's sections.
@@ -33,13 +35,13 @@
 
 **Files:**
 - Modify: `mkdocs.yml` (`site_url`, `theme.logo`, `theme.favicon`, `exclude_docs`)
-- Create: `docs/CNAME` (`skeino.dev`), `docs/assets/logo.svg`, `docs/assets/favicon.svg` (canvas wave mark, stroke `#0B6E5B`)
+- Create: `docs/CNAME` (`skeino.dev`), `overrides/.icons/skeino/logo.svg` (wired as `theme.icon.logo: skeino/logo`, currentColor), `docs/assets/favicon.svg` (canvas wave mark, stroke `#0B6E5B`)
 - Create: `changelog.d/<id>.changed.md`: "Docs moved to https://skeino.dev; old github.io links redirect."
 
-- [ ] Step 1: Build now and confirm the gaps: `poetry run mkdocs build --strict -d /tmp/s && test -f /tmp/s/CNAME` → fails; `grep -c superpowers /tmp/s/sitemap.xml` → non-zero.
-- [ ] Step 2: Make the edits above; `site_url: https://skeino.dev/`; `exclude_docs: superpowers/`.
-- [ ] Step 3: Rebuild strict: `CNAME` exists with `skeino.dev`; sitemap has no `superpowers`; `grep -o 'rel="canonical" href="https://skeino.dev/[^"]*"' /tmp/s/getting-started/index.html` matches; header shows wave logo.
-- [ ] Step 4: Commit `docs: serve the site at skeino.dev`.
+- [x] Step 1: Build now and confirm the gaps: `poetry run mkdocs build --strict -d /tmp/s && test -f /tmp/s/CNAME` → fails; `grep -c superpowers /tmp/s/sitemap.xml` → non-zero.
+- [x] Step 2: Make the edits above; `site_url: https://skeino.dev/`; `exclude_docs: superpowers/`.
+- [x] Step 3: Rebuild strict: `CNAME` exists with `skeino.dev`; sitemap has no `superpowers`; `grep -o 'rel="canonical" href="https://skeino.dev/[^"]*"' /tmp/s/getting-started/index.html` matches; header shows wave logo.
+- [x] Step 4: Commit `docs: serve the site at skeino.dev`.
 
 ### Task 2: Theme tokens and docs pages
 
@@ -49,10 +51,10 @@
 **Interfaces:**
 - Produces: CSS custom properties `--sk-ground`, `--sk-surface`, `--sk-ink`, `--sk-muted`, `--sk-line`, `--sk-accent`, `--sk-accent-hover`, `--sk-tint`, set per `[data-md-color-scheme="default"|"slate"]`; Task 3 uses only these.
 
-- [ ] Step 1: Screenshot `concepts/streaming/` at 1440px, light and dark, as the before.
-- [ ] Step 2: Rewrite: map tokens onto Material vars (`--md-primary-fg-color`, `--md-default-bg-color`, `--md-default-fg-color*`, `--md-accent-fg-color`, `--md-code-bg-color`, `--md-typeset-a-color`); header = ground background, ink text, bottom hairline (not a solid colour bar); sidebar/TOC muted text, active item accent; code blocks with 12px radius and line border; admonitions/tables/tabs on surface with line borders; headings Space Grotesk.
-- [ ] Step 3: Rebuild; check at 1440 and 390, light and dark: `concepts/streaming/`, `api-reference/http.md`, `api-reference/explorer/`, search overlay, mobile drawer. Contrast of muted text on ground ≥ 4.5:1.
-- [ ] Step 4: Commit `docs: calm theme from the skeino.dev canvas`.
+- [x] Step 1: Screenshot `concepts/streaming/` at 1440px, light and dark, as the before.
+- [x] Step 2: Rewrite: map tokens onto Material vars (`--md-primary-fg-color`, `--md-default-bg-color`, `--md-default-fg-color*`, `--md-accent-fg-color`, `--md-code-bg-color`, `--md-typeset-a-color`); header = ground background, ink text, bottom hairline (not a solid colour bar); sidebar/TOC muted text, active item accent; code blocks with 12px radius and line border; admonitions/tables/tabs on surface with line borders; headings Space Grotesk.
+- [x] Step 3: Rebuild; check at 1440 and 390, light and dark: `concepts/streaming/`, `api-reference/http.md`, `api-reference/explorer/`, search overlay, mobile drawer. Contrast of muted text on ground ≥ 4.5:1.
+- [x] Step 4: Commit `docs: calm theme from the skeino.dev canvas`.
 
 ### Task 3: Home page
 
@@ -62,11 +64,11 @@
 **Interfaces:**
 - Consumes: Task 2's `--sk-*` vars.
 
-- [ ] Step 1: Rewrite `home.html` to the canvas sections, in order: hero (badge "Open source · Apache 2.0", h1 "Run your LangGraph agents on your own server.", lede, buttons "Contact us" → `mailto:hello@skeino.dev` and "Read the docs" → `getting-started/`, `$ pip install skeino`, code card with `checkpointer_scheme="postgres"`, `checkpointer_uri="postgresql://..."`); features (4 cards, copy from canvas); open source vs Skeino Cloud; dark contact band; trademark notice in the footer area. Material header stays (it carries search and the theme toggle). Links via `{{ '...' | url }}`.
-- [ ] Step 2: Home styles in `extra.css` under `.sk-home`; real `<a>` buttons with ≥44px height; grids `auto-fit, minmax(250px,1fr)` and `minmax(320px,1fr)`.
-- [ ] Step 3: Rebuild; `grep -c 'postgres_uri\|github.io' site/index.html` → 0; click every home link under `mkdocs serve` → no 404.
-- [ ] Step 4: Check 1440 and 390, light and dark: no horizontal scroll (`document.documentElement.scrollWidth <= innerWidth`), buttons styled.
-- [ ] Step 5: Commit `docs: skeino.dev landing as the home page`.
+- [x] Step 1: Rewrite `home.html` to the canvas sections, in order: hero (badge "Open source · Apache 2.0", h1 "Run your LangGraph agents on your own server.", lede, buttons "Contact us" → `mailto:hello@skeino.dev` and "Read the docs" → `getting-started/`, `$ pip install skeino`, code card with `checkpointer_scheme="postgres"`, `checkpointer_uri="postgresql://..."`); features (4 cards, copy from canvas); open source vs Skeino Cloud; dark contact band; trademark notice in the footer area. Material header stays (it carries search and the theme toggle). Links via `{{ '...' | url }}`.
+- [x] Step 2: Home styles in `extra.css` under `.sk-home`; real `<a>` buttons with ≥44px height; grids `auto-fit, minmax(250px,1fr)` and `minmax(320px,1fr)`.
+- [x] Step 3: Rebuild; `grep -c 'postgres_uri\|github.io' site/index.html` → 0; click every home link under `mkdocs serve` → no 404.
+- [x] Step 4: Check 1440 and 390, light and dark: no horizontal scroll (`document.documentElement.scrollWidth <= innerWidth`), buttons styled.
+- [x] Step 5: Commit `docs: skeino.dev landing as the home page`.
 
 ### After the tasks
 

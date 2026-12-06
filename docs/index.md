@@ -64,3 +64,16 @@ right here in these docs.
     Embed in an existing app, configure Postgres, write a checkpointer, deploy.
 
 </div>
+
+## Status
+
+skeino is **stable** and follows semver. The supported public surface is
+[`create_app`][skeino.create_app], [`from_langgraph_json`][skeino.from_langgraph_json],
+[`SkeinoSettings`][skeino.SkeinoSettings], and [`GraphRegistry`][skeino.GraphRegistry].
+Sub-modules are importable for advanced use but aren't part of the stability
+contract. See the [changelog](changelog.md) for release history.
+
+Some `langgraph dev` features are intentionally **out of scope**: no bundled
+web UI, no cron/webhook scheduling, no built-in auth, and no `/store/*`
+endpoints. skeino focuses on the core threads/runs/streaming/assistants surface
+that SDK clients depend on.

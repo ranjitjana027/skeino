@@ -1,11 +1,14 @@
 {% extends "main.html" %}
 
 {#
-  skeino.dev landing page (ported from the owner's canvas).
+  skeino.dev landing page (design: docs/superpowers/specs/2026-12-06-skeino-dev-docs-design.md).
   Material's header stays. Full-width bands live outside the content grid:
   hero + features in the `hero` block, the docs content from docs/index.md in
   `content`, then Skeino Cloud, the contact band and the trademark notice in
   `footer`, above Material's shared footer. Styles: `.sk-home` in extra.css.
+  `{{ page.content }}` inside `block content` intentionally drops Material's
+  `.md-content__inner` wrapper (edit/permalink buttons), which the
+  `.sk-home__docs` styles rely on.
 #}
 
 {% block hero %}
@@ -60,7 +63,7 @@ app = create_app(
         <div class="sk-home__card">
           <svg class="sk-home__icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"></path><path d="M18 3v4h-4M6 21v-4h4"></path></svg>
           <h3 class="sk-home__h3">Runs that survive</h3>
-          <p>Resumable streams, cancel and join, and automatic recovery of runs orphaned by a crashed worker, safe across many workers.</p>
+          <p>Resumable streams, cancel and join, and runs orphaned by a crashed worker are detected and failed so their thread frees up, safe across many workers.</p>
         </div>
         <div class="sk-home__card">
           <svg class="sk-home__icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"></rect><rect x="13" y="13" width="8" height="8" rx="2"></rect><path d="M11 7h4a2 2 0 0 1 2 2v4"></path></svg>
