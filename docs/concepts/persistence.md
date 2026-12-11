@@ -1,3 +1,7 @@
+---
+description: "How skeino persists data: a metadata store for thread and run records, and a LangGraph checkpointer for graph state."
+---
+
 # Persistence & checkpointers
 
 skeino persists two distinct kinds of data, through two independent mechanisms:

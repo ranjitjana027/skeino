@@ -2,7 +2,9 @@ site_name: skeino
 site_description: >-
   Reusable, embeddable replacement for the langgraph dev HTTP server —
   threads, runs, streaming, and assistants over any LangGraph graph.
-site_url: https://ranjitjana027.github.io/skeino/
+site_url: https://skeino.dev/
+exclude_docs: |
+  superpowers/
 repo_url: https://github.com/ranjitjana027/skeino
 repo_name: ranjitjana027/skeino
 edit_uri: edit/main/docs/
@@ -15,6 +17,7 @@ exclude_docs: |
 theme:
   name: material
   custom_dir: overrides
+  favicon: assets/favicon.svg
   font:
     text: Inter
     code: JetBrains Mono
@@ -53,6 +56,7 @@ theme:
         icon: material/brightness-4
         name: Switch to system preference
   icon:
+    logo: skeino/logo
     repo: fontawesome/brands/github
     edit: material/pencil
 
@@ -60,6 +64,9 @@ extra_css:
   - stylesheets/extra.css
 
 extra:
+  # Home-page managed-hosting (Skeino Cloud) copy: the Cloud section plus the
+  # hero and contact-band wording. Off until the managed offering ships.
+  skeino_cloud: false
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/ranjitjana027/skeino
@@ -96,6 +103,37 @@ plugins:
             signature_crossrefs: true
             merge_init_into_class: true
             filters: ["!^_"]
+  # Agent-readable docs: /llms.txt (page index) and /llms-full.txt (every
+  # listed page as Markdown), plus a .md copy of each listed page.
+  - llmstxt:
+      full_output: llms-full.txt
+      preprocess: overrides/hooks/llmstxt_preprocess.py
+      markdown_description: >-
+        skeino is an open-source Python server (Apache 2.0) that serves any
+        LangGraph graph over the LangGraph server HTTP API, so LangGraph SDK
+        clients work against it. Install with `pip install skeino`; database
+        backends are extras (`skeino[postgres]`, `skeino[sqlite]`,
+        `skeino[mongodb]`); Redis is built in but needs
+        `langgraph-checkpoint-redis` installed separately. Entry points:
+        `create_app` and `from_langgraph_json`.
+      sections:
+        Start here:
+          - index.md: Overview, the two ways in, and project status
+          - getting-started.md: Install and serve a graph in minutes
+        Concepts:
+          - concepts/threads-and-runs.md: Threads, runs and their lifecycle
+          - concepts/streaming.md: Server-sent event streams and stream modes
+          - concepts/assistants.md: Assistants and graph selection
+          - concepts/persistence.md: Metadata stores and checkpointers
+          - concepts/configuration.md: SkeinoSettings (code-only, no env-var binding) and langgraph.json
+        How-to guides:
+          - guides/embedding-fastapi.md: Mount skeino in an existing FastAPI app
+          - guides/postgres.md: Durable state with Postgres
+          - guides/custom-checkpointer.md: Register your own checkpointer backend
+          - guides/deployment.md: Containers, workers and health checks
+        API reference:
+          - api-reference/http.md: Every HTTP endpoint
+          - api-reference/python.md: Python API (create_app, SkeinoSettings, ...)
 
 markdown_extensions:
   - admonition

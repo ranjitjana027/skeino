@@ -1,9 +1,15 @@
+---
+description: "Write a custom checkpointer for skeino and register it under its own URI scheme, without changing skeino's core."
+---
+
 # Write a custom checkpointer
 
-skeino selects a checkpointer by **URI scheme** from a registry. Postgres and
-in-memory ship built in; you can register any other backend (Redis, Mongo,
-SQLite, …) without modifying skeino, as long as it can produce a LangGraph
-`BaseCheckpointSaver`.
+skeino selects a checkpointer by **URI scheme** from a registry. In-memory is
+the default; Postgres, SQLite and MongoDB are built-in schemes that need their
+extra (`skeino[postgres]`, `skeino[sqlite]`, `skeino[mongodb]`); Redis is
+also built in but needs `langgraph-checkpoint-redis` installed separately. You can
+register any other backend without modifying skeino, as long as it can produce
+a LangGraph `BaseCheckpointSaver`.
 
 ## The builder contract
 

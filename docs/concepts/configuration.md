@@ -1,3 +1,7 @@
+---
+description: "Configure skeino with SkeinoSettings in code or with a langgraph.json manifest, and how the two combine."
+---
+
 # Configuration
 
 skeino is configured two ways, which can be combined:

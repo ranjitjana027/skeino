@@ -1,67 +1,142 @@
 {% extends "main.html" %}
 
 {#
-  Premium landing page for skeino.
-  Renders a hero (title, tagline, CTAs, code sample) above the normal
-  Markdown body from docs/index.md, then drops the usual page chrome.
+  skeino.dev landing page (design: docs/superpowers/specs/2026-12-06-skeino-dev-docs-design.md).
+  Material's header stays. Full-width bands live outside the content grid:
+  hero + features in the `hero` block, the docs content from docs/index.md in
+  `content`, then in `footer` (above Material's shared footer): the open
+  source vs Skeino Cloud section (only when `extra.skeino_cloud` is true in
+  mkdocs.yml), the contact band and the trademark notice. The same flag gates
+  the managed-hosting wording in the hero and contact band. Styles: `.sk-home` in
+  extra.css.
+  `block content` replaces Material's partials/content.html (page title and
+  edit/view buttons) with bare `{{ page.content }}`; Material's
+  `<article class="md-content__inner md-typeset">` wrapper (base.html) stays,
+  so Markdown components keep their `.md-typeset` styles.
+  `block htmltitle` uses docs/index.md's `title` as-is: Material would append
+  " - skeino", and that title already starts with the site name.
 #}
 
-{% block tabs %}
-{{ super() }}
-<section class="skeino-hero">
-  <div class="skeino-hero__grid md-grid">
-    <div class="skeino-hero__intro">
-      <p class="skeino-hero__eyebrow">LangGraph server · embeddable · Apache-2.0</p>
-      <h1 class="skeino-hero__title">Ship your LangGraph as a real HTTP API.</h1>
-      <p class="skeino-hero__lede">
-        <strong>skeino</strong> is a reusable, embeddable replacement for the
-        <code>langgraph&nbsp;dev</code> server — threads, runs, streaming, and
-        assistants — the LangGraph Studio surface over any graph you own.
-      </p>
-      <div class="skeino-hero__cta">
-        <a href="{{ 'getting-started/' | url }}" class="md-button md-button--primary">
-          Get started
-        </a>
-        <a href="{{ 'concepts/threads-and-runs/' | url }}" class="md-button">
-          How it works
-        </a>
-        <a href="{{ config.repo_url }}" class="md-button md-button--ghost" target="_blank" rel="noopener">
-          GitHub ↗
-        </a>
-      </div>
-      <ul class="skeino-hero__pills">
-        <li>FastAPI</li>
-        <li>SSE streaming</li>
-        <li>Pluggable checkpointers</li>
-        <li>Python 3.11+</li>
-      </ul>
-    </div>
+{% block htmltitle %}
+<title>{{ page.meta.title | default(config.site_name) }}</title>
+{% endblock %}
 
-    <div class="skeino-hero__panel" markdown>
-      <div class="skeino-code">
-        <div class="skeino-code__chrome">
-          <span></span><span></span><span></span>
-          <em>app.py</em>
-        </div>
-<pre><code><span class="c">## Your graph, served over the LangGraph HTTP API</span>
-<span class="k">from</span> skeino <span class="k">import</span> create_app, SkeinoSettings
+{% block hero %}
+<div class="sk-home">
+  <section class="sk-home__hero sk-home__wrap" id="top">
+    <div class="sk-home__intro">
+      <p class="sk-home__badge">Open source · Apache 2.0</p>
+      <h1 class="sk-home__title">Run your LangGraph agents on your own server.</h1>
+      <p class="sk-home__lede">
+        Skeino is an open-source server for any LangGraph graph. It turns your
+        graphs into a ready-to-use HTTP API with threads, runs, streaming and
+        assistants, so you can self-host it anywhere{% if config.extra.skeino_cloud %}, or soon let us run it for you{% endif %}.
+      </p>
+      <div class="sk-home__actions">
+        <a class="sk-home__btn sk-home__btn--primary" href="mailto:hello@skeino.dev?subject=Interested%20in%20Skeino">Contact us</a>
+        <a class="sk-home__btn sk-home__btn--outline" href="{{ 'getting-started/' | url }}">Read the docs</a>
+      </div>
+      <p class="sk-home__install"><code>$ pip install 'skeino[postgres]'</code></p>
+    </div>
+    <div class="sk-home__code">
+      <div class="sk-home__dots" aria-hidden="true"><span></span><span></span><span></span></div>
+<pre><code><span class="k">from</span> skeino <span class="k">import</span> create_app, SkeinoSettings
 <span class="k">from</span> my_project.graph <span class="k">import</span> graph
 
-app = <span class="f">create_app</span>(
+app = create_app(
     graphs={<span class="s">"my_agent"</span>: graph},
-    settings=<span class="f">SkeinoSettings</span>(
-        postgres_uri=<span class="s">"postgresql://localhost/skeino"</span>,
+    settings=SkeinoSettings(
+        checkpointer_scheme=<span class="s">"postgres"</span>,
+        checkpointer_uri=<span class="s">"postgresql://..."</span>,
     ),
-)</code></pre>
-        <div class="skeino-code__run">$ uvicorn app:app --port 8000</div>
+)
+
+<span class="c"># uvicorn app:app --port 8000</span></code></pre>
+    </div>
+  </section>
+
+  <section class="sk-home__band" id="features">
+    <div class="sk-home__wrap sk-home__section">
+      <h2 class="sk-home__h2">A production-ready API for your graphs</h2>
+      <p class="sk-home__sub">Point Skeino at your graphs or your langgraph.json and get a typed, tested HTTP server you own end to end.</p>
+      <div class="sk-home__features">
+        <div class="sk-home__card">
+          <svg class="sk-home__icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h3M16 4h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-3"></path><path d="M9 12h6"></path></svg>
+          <h3 class="sk-home__h3">Complete agent API</h3>
+          <p>Threads, runs, SSE streaming and assistants out of the box, with interactive OpenAPI docs for every endpoint.</p>
+        </div>
+        <div class="sk-home__card">
+          <svg class="sk-home__icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"></ellipse><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"></path></svg>
+          <h3 class="sk-home__h3">Pluggable persistence</h3>
+          <p>Postgres, SQLite, MongoDB or in-memory out of the box. Register your own checkpointer without touching core.</p>
+        </div>
+        <div class="sk-home__card">
+          <svg class="sk-home__icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"></path><path d="M18 3v4h-4M6 21v-4h4"></path></svg>
+          <h3 class="sk-home__h3">Runs that survive</h3>
+          <p>Resumable streams, cancel and join, and runs orphaned by a crashed worker are detected and failed so their thread frees up, safe across many workers.</p>
+        </div>
+        <div class="sk-home__card">
+          <svg class="sk-home__icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"></rect><rect x="13" y="13" width="8" height="8" rx="2"></rect><path d="M11 7h4a2 2 0 0 1 2 2v4"></path></svg>
+          <h3 class="sk-home__h3">Embeddable</h3>
+          <p>It is a plain ASGI app. Mount it inside your FastAPI service and deploy it wherever you already run Python.</p>
+        </div>
       </div>
     </div>
-  </div>
-</section>
+  </section>
+</div>
 {% endblock %}
 
 {% block content %}
-<div class="skeino-landing md-typeset">
+<div class="sk-home__docs">
   {{ page.content }}
 </div>
+{% endblock %}
+
+{% block footer %}
+<div class="sk-home">
+  {% if config.extra.skeino_cloud %}
+  <section class="sk-home__wrap sk-home__section" id="cloud">
+    <h2 class="sk-home__h2">Self-host it, or let us run it</h2>
+    <p class="sk-home__sub">The core stays open source. We're exploring a managed version for teams who'd rather not operate agent infrastructure themselves.</p>
+    <div class="sk-home__plans">
+      <div class="sk-home__plan">
+        <p class="sk-home__eyebrow">Open source</p>
+        <h3 class="sk-home__plan-title">Free, forever</h3>
+        <ul>
+          <li>Apache 2.0 licence, on PyPI</li>
+          <li>Run it on your own servers or cloud</li>
+          <li>Postgres, SQLite, MongoDB, in-memory</li>
+          <li>Community support on GitHub</li>
+        </ul>
+        <a class="sk-home__btn sk-home__btn--outline" href="{{ config.repo_url }}">View on GitHub</a>
+      </div>
+      <div class="sk-home__plan sk-home__plan--cloud">
+        <p class="sk-home__eyebrow sk-home__eyebrow--accent">Skeino Cloud <span class="sk-home__pill">Coming soon</span></p>
+        <h3 class="sk-home__plan-title">Managed hosting</h3>
+        <ul>
+          <li>We run and scale the server for you</li>
+          <li>Managed persistence, backups included</li>
+          <li>Production features beyond the open core</li>
+        </ul>
+        <a class="sk-home__btn sk-home__btn--primary" href="mailto:hello@skeino.dev?subject=Skeino%20Cloud%20early%20access">Get early access</a>
+      </div>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="sk-home__contact" id="contact">
+    <div class="sk-home__contact-inner">
+      <h2 class="sk-home__h2">Running LangGraph in production?</h2>
+      <p class="sk-home__sub">Tell us what you're building{% if config.extra.skeino_cloud %} and what you'd need from a managed Skeino{% endif %}. We read every message.</p>
+      <a class="sk-home__btn sk-home__btn--light" href="mailto:hello@skeino.dev?subject=Interested%20in%20Skeino">Contact us</a>
+      <p class="sk-home__write">or write to <a href="mailto:hello@skeino.dev">hello@skeino.dev</a></p>
+    </div>
+  </section>
+
+  <p class="sk-home__wrap sk-home__legal">
+    Skeino is an independent project, not affiliated with or endorsed by
+    LangChain, Inc. LangGraph is a trademark of LangChain, Inc.
+  </p>
+</div>
+{{ super() }}
 {% endblock %}
