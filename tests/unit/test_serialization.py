@@ -1,5 +1,6 @@
 """Tests for inbound/outbound payload normalisation."""
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -278,3 +279,31 @@ def test_build_thread_config_requires_both_ids_for_a_run(ids: dict[str, str]) ->
 def test_build_thread_config_takes_the_ids_only_for_a_run(ids: dict[str, str]) -> None:
     with pytest.raises(ValueError, match="run_id"):
         build_thread_config("abc", {}, **ids)
+
+
+def test_serialize_value_maps_non_finite_floats_to_none() -> None:
+    @dataclass
+    class Metrics:
+        ratio: float
+        series: tuple[float, ...]
+
+    class Holder:
+        def __init__(self) -> None:
+            self.score = float("-inf")
+
+    result = serialize_value(
+        {
+            "nan": float("nan"),
+            "list": [float("inf"), 1.0],
+            "dc": Metrics(ratio=float("nan"), series=(float("-inf"), 2.0)),
+            "obj": Holder(),
+            "finite": 0.5,
+        }
+    )
+    assert result == {
+        "nan": None,
+        "list": [None, 1.0],
+        "dc": {"ratio": None, "series": [None, 2.0]},
+        "obj": {"score": None},
+        "finite": 0.5,
+    }

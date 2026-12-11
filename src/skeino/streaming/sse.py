@@ -5,6 +5,7 @@ import logging
 from typing import Final
 
 from skeino.schemas import JsonValue
+from skeino.serialization import finite_json
 
 logger = logging.getLogger(__name__)
 
@@ -13,8 +14,12 @@ STREAM_RETRY_BACKOFF_SECS: Final[float] = 2.0
 
 
 def _json_dumps(payload: JsonValue) -> str:
-    """Serialize a JSON-safe payload for SSE output."""
-    return json.dumps(payload, separators=(",", ":"))
+    """Serialize a payload for SSE output as strict JSON.
+
+    Non-finite floats become ``null``; ``allow_nan=False`` then makes any that
+    slip past ``finite_json`` raise instead of emitting a bare ``NaN`` token.
+    """
+    return json.dumps(finite_json(payload), separators=(",", ":"), allow_nan=False)
 
 
 def sse_event(event: str, data: JsonValue, event_id: int | None) -> str:

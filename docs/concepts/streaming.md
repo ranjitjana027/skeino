@@ -306,6 +306,11 @@ get a stable shape:
 Multi-block message content is flattened to a single string, UUIDs and datetimes
 are stringified, and arbitrary objects fall back to their public attributes.
 
+Non-finite floats (`NaN`, `Infinity`, `-Infinity`) anywhere in the payload are
+sent as `null`, in SSE events as in JSON responses: they are not valid JSON, and
+a strict parser (`JSON.parse`, Go's `encoding/json`) would reject the whole
+event.
+
 ## Summary of event types
 
 | Event | When | Payload |
