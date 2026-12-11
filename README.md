@@ -5,7 +5,7 @@
 [![codecov](https://codecov.io/gh/ranjitjana027/skeino/graph/badge.svg?branch=main)](https://codecov.io/gh/ranjitjana027/skeino)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-mkdocs--material-blue.svg)](https://skeino.dev/)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/ranjitjana027/skeino)
+[![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-blue.svg)](https://deepwiki.com/ranjitjana027/skeino)
 
 A reusable, embeddable replacement for the `langgraph dev` HTTP server.
 
