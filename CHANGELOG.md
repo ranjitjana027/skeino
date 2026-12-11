@@ -10,6 +10,22 @@ under `changelog.d/` and are collated here on release with `towncrier build`.
 
 <!-- towncrier release notes start -->
 
+## [5.1.0] - 2026-12-11
+
+### Added
+
+- Docs are now readable by AI agents: [/llms.txt](https://skeino.dev/llms.txt) indexes the pages and [/llms-full.txt](https://skeino.dev/llms-full.txt) holds them as one Markdown file.
+
+### Changed
+
+- Docs are now served at https://skeino.dev. Links to the old GitHub Pages URL redirect once the custom domain is enabled on the repository.
+- A run's graph is now told which assistant and graph it is running, as on a LangGraph server: `config.configurable` and `config.metadata` carry `assistant_id` (the assistant's UUID) and `graph_id` (the graph's name), the values `GET /assistants/{id}` reports, and `runtime.server_info` is no longer `None`. A value a client sends for either is replaced, and the key is logged. Checkpoints a run writes, and the metadata of its `messages` stream events, gain both keys. A graph that tests `runtime.server_info is not None` to detect a LangGraph server now takes that branch, with no user. ([#184](https://github.com/ranjitjana027/skeino/issues/184))
+
+### Fixed
+
+- SSE events now send `NaN`, `Infinity` and `-Infinity` in graph state as `null` instead of bare tokens that are not valid JSON, so strict parsers (browsers' `JSON.parse`, Go's `encoding/json`) no longer reject the event. ([#197](https://github.com/ranjitjana027/skeino/issues/197))
+
+
 ## [5.0.0] - 2026-12-02
 
 ### Changed
@@ -386,7 +402,8 @@ under `changelog.d/` and are collated here on release with `towncrier build`.
 - Pluggable checkpointer registry with Postgres and in-memory implementations.
 - Endpoints: threads, runs (incl. streaming/SSE), assistants, health/info.
 
-[Unreleased]: https://github.com/ranjitjana027/skeino/compare/v5.0.0...HEAD
+[Unreleased]: https://github.com/ranjitjana027/skeino/compare/v5.1.0...HEAD
+[5.1.0]: https://github.com/ranjitjana027/skeino/compare/v5.0.0...v5.1.0
 [5.0.0]: https://github.com/ranjitjana027/skeino/compare/v4.0.0...v5.0.0
 [4.0.0]: https://github.com/ranjitjana027/skeino/compare/v3.1.1...v4.0.0
 [3.1.1]: https://github.com/ranjitjana027/skeino/compare/v3.1.0...v3.1.1
