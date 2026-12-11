@@ -1,5 +1,6 @@
 """Outbound serializers that turn runtime objects into JSON-safe payloads."""
 
+import math
 from dataclasses import fields, is_dataclass
 from datetime import datetime
 from typing import Any
@@ -109,9 +110,32 @@ def serialize_message(
     return out
 
 
+def finite_json(value: JsonValue) -> JsonValue:
+    """Return ``value`` with every NaN/Infinity float, at any depth, as ``None``.
+
+    ``NaN``, ``Infinity`` and ``-Infinity`` are not JSON (RFC 8259), and
+    ``json.dumps`` emits them as bare tokens that strict parsers reject. A
+    custom ``JSONEncoder.default`` cannot fix this: ``json`` encodes floats
+    itself and never calls it for them, so the payload is walked first.
+    """
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {key: finite_json(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [finite_json(item) for item in value]
+    return value
+
+
 def serialize_value(value: Any) -> JsonValue:
-    """Recursively convert runtime objects into JSON-safe values."""
-    if value is None or isinstance(value, (str, int, float, bool)):
+    """Recursively convert runtime objects into JSON-safe values.
+
+    Non-finite floats (NaN, +/-Infinity) become ``None`` so the result is valid
+    JSON for strict parsers.
+    """
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if value is None or isinstance(value, (str, int, bool)):
         return value
     if isinstance(value, UUID):
         return str(value)

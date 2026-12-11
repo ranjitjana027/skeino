@@ -33,6 +33,34 @@ def test_sse_event_rejects_a_line_break_in_the_event_name(line_break: str) -> No
     assert not is_retriable_stream_error(raised.value)
 
 
+def _reject_constant(token: str) -> object:
+    raise ValueError(f"non-JSON constant {token!r} in SSE data")
+
+
+def test_sse_event_maps_non_finite_floats_to_null() -> None:
+    chunk = sse_event(
+        "values",
+        {
+            "x": float("nan"),
+            "nested": {"bounds": [float("inf"), float("-inf"), 2.5]},
+            "rows": [{"r": float("nan")}],
+        },
+        1,
+    )
+    data_line = next(line for line in chunk.splitlines() if line.startswith("data: "))
+    payload = json.loads(data_line[6:], parse_constant=_reject_constant)
+    assert payload == {
+        "x": None,
+        "nested": {"bounds": [None, None, 2.5]},
+        "rows": [{"r": None}],
+    }
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_sse_event_maps_a_bare_non_finite_payload_to_null(value: float) -> None:
+    assert "data: null\n" in sse_event("custom", value, None)
+
+
 def test_retry_constants_have_sensible_defaults() -> None:
     assert STREAM_MAX_RETRIES >= 1
     assert STREAM_RETRY_BACKOFF_SECS > 0

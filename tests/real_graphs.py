@@ -609,6 +609,33 @@ def make_gated(entered: asyncio.Event, gate: asyncio.Event) -> Callable[[Any], A
     return build
 
 
+class NonFiniteState(TypedDict, total=False):
+    messages: Annotated[list[AnyMessage], add_messages]
+    ratio: float
+    nested: dict[str, Any]
+
+
+def build_non_finite(checkpointer: Any) -> Any:
+    """One node that writes NaN and +/-Infinity into state, top-level and nested.
+
+    A ratio divided by zero in a pandas or numpy step lands in state exactly so.
+    """
+
+    def compute(state: NonFiniteState) -> dict[str, Any]:
+        return {
+            "ratio": float("nan"),
+            "nested": {
+                "bounds": [float("inf"), float("-inf"), 1.5],
+                "inner": {"x": float("nan")},
+            },
+        }
+
+    graph = StateGraph(NonFiniteState)
+    graph.add_node("compute", compute)
+    graph.add_edge(START, "compute")
+    return graph.compile(checkpointer=checkpointer)
+
+
 GRAPHS: dict[str, Callable[[Any], Any]] = {
     "echo": build_echo,
     "typed_output": build_typed_output,
@@ -644,6 +671,7 @@ GRAPHS: dict[str, Callable[[Any], Any]] = {
     "entrypoint_model": build_entrypoint_model,
     "identity_echo": build_identity_echo,
     "metadata_node_cached": build_metadata_node_cached,
+    "non_finite": build_non_finite,
 }
 
 

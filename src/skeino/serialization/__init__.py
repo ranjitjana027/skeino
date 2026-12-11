@@ -7,6 +7,7 @@ from skeino.serialization.normalize import (
     normalize_input_payload,
 )
 from skeino.serialization.serialize import (
+    finite_json,
     serialize_interrupt,
     serialize_mapping,
     serialize_message,
@@ -19,6 +20,7 @@ from skeino.serialization.serialize import (
 __all__ = [
     "build_thread_config",
     "coerce_stream_modes",
+    "finite_json",
     "normalize_command_payload",
     "normalize_input_payload",
     "serialize_interrupt",
