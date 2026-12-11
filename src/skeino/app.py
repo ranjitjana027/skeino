@@ -24,6 +24,7 @@ from skeino.api import (
     stateless_runs_router,
     threads_router,
 )
+from skeino.api._errors import install_error_handlers
 from skeino.api._openapi import install_request_body_openapi
 from skeino.api._request import SkeinoState
 from skeino.concurrency import BackgroundRunRegistry, ThreadLockManager
@@ -268,6 +269,7 @@ def create_app(
         version=settings.server_version,
         lifespan=lifespan,
     )
+    install_error_handlers(fastapi_app)
     fastapi_app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),

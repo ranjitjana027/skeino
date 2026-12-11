@@ -11,8 +11,8 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
 
+from skeino.errors import ConflictError, NotFoundError
 from skeino.schemas import RunCreateRequest
 from tests.conftest import FakeGraph, build_test_app
 
@@ -62,9 +62,8 @@ async def test_join_unknown_run_is_404() -> None:
     async with app.router.lifespan_context(app):
         run_ops = app.state.skeino.run_ops
         await run_ops._thread_ops.ensure_thread_for_run(_THREAD, "create")
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(NotFoundError):
             await run_ops.join_run(_THREAD, "22222222-2222-2222-2222-222222222222")
-        assert exc.value.status_code == 404
 
 
 async def test_cancel_interrupt_marks_interrupted_and_releases_lock() -> None:
@@ -119,9 +118,8 @@ async def test_cancel_rollback_deletes_the_run() -> None:
         await graph.invoke_started.wait()
 
         await run_ops.cancel_run(_THREAD, str(run.run_id), action="rollback", wait=True)
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(NotFoundError):
             await run_ops.get_run(_THREAD, str(run.run_id))
-        assert exc.value.status_code == 404
 
 
 async def test_cancel_rollback_waits_for_unwind_even_when_wait_false() -> None:
@@ -140,9 +138,8 @@ async def test_cancel_rollback_waits_for_unwind_even_when_wait_false() -> None:
             _THREAD, str(run.run_id), action="rollback", wait=False
         )
         assert not run_ops._lock_manager.get(_THREAD).locked()
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(NotFoundError):
             await run_ops.get_run(_THREAD, str(run.run_id))
-        assert exc.value.status_code == 404
 
 
 async def test_cancel_terminal_run_is_409() -> None:
@@ -151,11 +148,10 @@ async def test_cancel_terminal_run_is_409() -> None:
         run_ops = app.state.skeino.run_ops
         run = await run_ops.create_run(_THREAD, _req())
         await run_ops.join_run(_THREAD, str(run.run_id))
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(ConflictError):
             await run_ops.cancel_run(
                 _THREAD, str(run.run_id), action="interrupt", wait=True
             )
-        assert exc.value.status_code == 409
 
 
 async def test_delete_run_requires_terminal_state() -> None:
@@ -167,16 +163,14 @@ async def test_delete_run_requires_terminal_state() -> None:
         run = await run_ops.create_run(_THREAD, _req())
         await graph.invoke_started.wait()
 
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(ConflictError):
             await run_ops.delete_run(_THREAD, str(run.run_id))
-        assert exc.value.status_code == 409
 
         graph.invoke_gate.set()  # let it finish
         await run_ops.join_run(_THREAD, str(run.run_id))
         await run_ops.delete_run(_THREAD, str(run.run_id))
-        with pytest.raises(HTTPException) as gone:
+        with pytest.raises(NotFoundError):
             await run_ops.get_run(_THREAD, str(run.run_id))
-        assert gone.value.status_code == 404
 
 
 async def test_multitask_reject_409_when_busy() -> None:
@@ -187,9 +181,8 @@ async def test_multitask_reject_409_when_busy() -> None:
         graph.invoke_gate = asyncio.Event()
         await run_ops.create_run(_THREAD, _req())
         await graph.invoke_started.wait()
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(ConflictError):
             await run_ops.create_run(_THREAD, _req("reject"))
-        assert exc.value.status_code == 409
 
 
 async def test_multitask_interrupt_cancels_active_run() -> None:
@@ -218,9 +211,8 @@ async def test_multitask_rollback_deletes_active_run() -> None:
         graph.invoke_started.clear()
 
         await run_ops.create_run(_THREAD, _req("rollback"))
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(NotFoundError):
             await run_ops.get_run(_THREAD, str(first.run_id))
-        assert exc.value.status_code == 404
 
 
 async def test_multitask_enqueue_runs_sequentially() -> None:
@@ -318,9 +310,8 @@ async def test_join_in_flight_run_without_task_is_409() -> None:
         await run_ops._metadata_store.update_run_status(
             str(stranded["run_id"]), "running"
         )
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(ConflictError):
             await run_ops.join_run(_THREAD, str(stranded["run_id"]))
-        assert exc.value.status_code == 409
 
 
 async def test_join_returns_404_when_run_deleted_concurrently() -> None:
@@ -332,9 +323,8 @@ async def test_join_returns_404_when_run_deleted_concurrently() -> None:
         run = await run_ops.create_run(_THREAD, _req())
         await run_ops.join_run(_THREAD, str(run.run_id))  # reach terminal
         await run_ops._metadata_store.delete_run(_THREAD, str(run.run_id))
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(NotFoundError):
             await run_ops._collect_terminal_output(_THREAD, str(run.run_id), None)
-        assert exc.value.status_code == 404
 
 
 async def test_shutdown_cancels_in_flight_runs() -> None:

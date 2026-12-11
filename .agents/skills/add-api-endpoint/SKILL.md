@@ -29,12 +29,22 @@ as `api/` (thin) → `ops/` (logic) → `persistence/` + `streaming/`, with pyda
    `__all__`). Reuse the shared `Literal` aliases in `schemas/common.py`
    (`RunStatus`, `ThreadIfExists`, …); don't widen to bare `str`.
 2. **Ops** — add the method to `RunOps`/`ThreadOps`/`AssistantOps` in
-   `src/skeino/ops/`. This is where validation (404/409/422 via `HTTPException`),
-   locking, and graph/store calls live. Read graph state via
+   `src/skeino/ops/`. This is where validation, locking, and graph/store
+   calls live. Ops raise `skeino.errors` exceptions (`NotFoundError`,
+   `ConflictError`, `InvalidRequestError`, `InvalidInputError`,
+   `OperationFailedError`), never `HTTPException`; they are mapped to HTTP
+   status codes only in `src/skeino/api/_errors.py`. Ops must never import
+   fastapi or starlette (enforced by `tests/unit/test_core_boundary.py`). A
+   new direct `SkeinoError` subclass (a new failure kind) needs a
+   `STATUS_BY_ERROR` entry there; a subclass of an existing kind inherits its
+   status, and an unmapped error answers a generic 500. Read graph state via
    `graph.aget_state` / write via `graph.aupdate_state`; build configs with
    `serialization.build_thread_config`.
 3. **Route** — add the endpoint in `src/skeino/api/<area>.py`. Keep it thin:
-   `parse_request_model(...)`, `get_state(request)`, call the op, return.
+   take the narrow dependency alias as a parameter (`ThreadOpsDep`,
+   `RunOpsDep`, `AssistantOpsDep`, `SettingsDep` from `skeino.api._request`),
+   keep `request: Request` only to parse the body with
+   `parse_request_model(...)`, call the op, return.
    Register literal subpaths before `{param}` paths.
 4. **Persistence** — if you touch storage, update the
    `MetadataStoreProtocol` in `persistence/base.py` **and all affected implementations**
@@ -42,6 +52,7 @@ as `api/` (thin) → `ops/` (logic) → `persistence/` + `streaming/`, with pyda
    `async with await psycopg.AsyncConnection.connect(self._postgres_uri)`
    pattern, bind every value via `%s`) **and** `persistence/in_memory_store.py`.
    Also update `sqlite_store.py` and `mongo_store.py` when the contract changes.
+   Stores raise `skeino.errors` exceptions too, never `HTTPException`.
    Keep all implementations behaviourally identical.
 5. **Checkpointer** — graph state/history lives in `graph.checkpointer`
    (has `adelete_thread`, etc.); guard with `getattr` so it's optional.

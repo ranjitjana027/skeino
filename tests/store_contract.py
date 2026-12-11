@@ -24,8 +24,8 @@ from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import HTTPException
 
+from skeino.errors import ConflictError
 from skeino.persistence import MetadataStoreProtocol, RunRow, ThreadRow
 from skeino.schemas import ThreadSearchRequest, ThreadTtlConfig
 
@@ -254,9 +254,8 @@ class StoreContract:
     ) -> None:
         tid = _tid()
         await self._thread(store, tid)
-        with pytest.raises(HTTPException) as excinfo:
+        with pytest.raises(ConflictError, match=f"^Thread {tid} already exists.$"):
             await self._thread(store, tid)
-        assert excinfo.value.status_code == 409
 
     async def test_create_existing_thread_do_nothing_returns_original(
         self, store: MetadataStoreProtocol

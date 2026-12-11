@@ -12,8 +12,8 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
 
+from skeino.errors import OperationFailedError
 from skeino.persistence import metadata_store as ms
 from skeino.schemas import ThreadSearchRequest
 
@@ -405,18 +405,16 @@ async def test_create_thread_fails_loudly_when_insert_returns_no_row(
 ) -> None:
     # A BEFORE INSERT trigger returning NULL suppresses the row, so RETURNING
     # yields nothing. That must surface as a 500, not a None "ThreadRow".
-    with pytest.raises(HTTPException) as excinfo:
+    tid = str(uuid4())
+    with pytest.raises(OperationFailedError, match=f"^Failed to create thread {tid}.$"):
         await pooled_store.create_thread(
-            str(uuid4()), metadata={}, config={}, ttl=None, if_exists="raise"
+            tid, metadata={}, config={}, ttl=None, if_exists="raise"
         )
-    assert excinfo.value.status_code == 500
 
 
 async def test_create_run_fails_loudly_when_insert_returns_no_row(
     pooled_store: ms.MetadataStore,
 ) -> None:
-    with pytest.raises(HTTPException) as excinfo:
-        await pooled_store.create_run(
-            str(uuid4()), str(uuid4()), "asst", {}, {}, "reject"
-        )
-    assert excinfo.value.status_code == 500
+    rid = str(uuid4())
+    with pytest.raises(OperationFailedError, match=f"^Failed to create run {rid}.$"):
+        await pooled_store.create_run(rid, str(uuid4()), "asst", {}, {}, "reject")

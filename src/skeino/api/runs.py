@@ -24,7 +24,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import TypeAdapter, ValidationError
 
 from skeino.api._openapi import request_model
-from skeino.api._request import get_state, parse_request_model, run_location
+from skeino.api._request import RunOpsDep, parse_request_model, run_location
 from skeino.schemas import (
     CancelAction,
     JsonValue,
@@ -45,12 +45,12 @@ _STREAM_MODE_ADAPTER: TypeAdapter[StreamMode] = TypeAdapter(StreamMode)
 async def create_run(
     request: Request,
     response: Response,
+    run_ops: RunOpsDep,
     thread_id: UUID,
 ) -> RunModel:
     """Start a background run and return its (pending) metadata immediately."""
     payload = await parse_request_model(request, RunCreateRequest)
-    state = get_state(request)
-    run = await state.run_ops.create_run(str(thread_id), payload)
+    run = await run_ops.create_run(str(thread_id), payload)
     response.headers["Location"] = run_location(thread_id, run.run_id)
     return run
 
@@ -59,25 +59,24 @@ async def create_run(
 async def wait_run(
     request: Request,
     response: Response,
+    run_ops: RunOpsDep,
     thread_id: UUID,
 ) -> JsonValue:
     """Run to completion and return the final graph state values (output)."""
     payload = await parse_request_model(request, RunCreateRequest)
-    state = get_state(request)
-    output, total_tokens = await state.run_ops.wait_run(str(thread_id), payload)
+    output, total_tokens = await run_ops.wait_run(str(thread_id), payload)
     response.headers["X-Tokens-Used"] = str(total_tokens)
     return output
 
 
 @router.post("/runs/stream")
 @request_model(RunCreateRequest)
-async def stream_run(request: Request, thread_id: UUID) -> StreamingResponse:
+async def stream_run(
+    request: Request, run_ops: RunOpsDep, thread_id: UUID
+) -> StreamingResponse:
     """Execute a run and stream output chunks using SSE."""
     payload = await parse_request_model(request, RunCreateRequest)
-    state = get_state(request)
-    run, event_stream = await state.run_ops.create_streaming_run(
-        str(thread_id), payload
-    )
+    run, event_stream = await run_ops.create_streaming_run(str(thread_id), payload)
     return StreamingResponse(
         event_stream,
         media_type="text/event-stream",
@@ -91,31 +90,28 @@ async def stream_run(request: Request, thread_id: UUID) -> StreamingResponse:
 
 @router.get("/runs", response_model=list[RunModel])
 async def list_runs(
-    request: Request,
+    run_ops: RunOpsDep,
     thread_id: UUID,
     limit: int = Query(default=10, ge=1),
     offset: int = Query(default=0, ge=0),
     status: RunStatus | None = Query(default=None),
 ) -> list[RunModel]:
     """List persisted runs for a thread."""
-    state = get_state(request)
-    return await state.run_ops.list_runs(
+    return await run_ops.list_runs(
         str(thread_id), limit=limit, offset=offset, status_value=status
     )
 
 
 @router.get("/runs/{run_id}", response_model=RunModel)
-async def get_run(request: Request, thread_id: UUID, run_id: UUID) -> RunModel:
+async def get_run(run_ops: RunOpsDep, thread_id: UUID, run_id: UUID) -> RunModel:
     """Return a single run by ID."""
-    state = get_state(request)
-    return await state.run_ops.get_run(str(thread_id), str(run_id))
+    return await run_ops.get_run(str(thread_id), str(run_id))
 
 
 @router.get("/runs/{run_id}/join")
-async def join_run(request: Request, thread_id: UUID, run_id: UUID) -> JsonValue:
+async def join_run(run_ops: RunOpsDep, thread_id: UUID, run_id: UUID) -> JsonValue:
     """Wait for a run to finish and return the final graph state values."""
-    state = get_state(request)
-    return await state.run_ops.join_run(str(thread_id), str(run_id))
+    return await run_ops.join_run(str(thread_id), str(run_id))
 
 
 def _parse_stream_modes(values: list[str] | None) -> list[str]:
@@ -167,7 +163,7 @@ def _parse_stream_modes(values: list[str] | None) -> list[str]:
     },
 )
 async def join_run_stream(
-    request: Request,
+    run_ops: RunOpsDep,
     thread_id: UUID,
     run_id: UUID,
     stream_mode: list[str] | None = Query(default=None),
@@ -181,8 +177,7 @@ async def join_run_stream(
     join tails live events only (LangGraph Platform semantics). A finished run
     with nothing to replay yields its final ``values`` and ``end``.
     """
-    state = get_state(request)
-    event_stream = await state.run_ops.join_run_stream(
+    event_stream = await run_ops.join_run_stream(
         str(thread_id),
         str(run_id),
         stream_modes=_parse_stream_modes(stream_mode),
@@ -203,24 +198,20 @@ async def join_run_stream(
 
 @router.post("/runs/{run_id}/cancel", status_code=status.HTTP_204_NO_CONTENT)
 async def cancel_run(
-    request: Request,
+    run_ops: RunOpsDep,
     thread_id: UUID,
     run_id: UUID,
     action: CancelAction = Query(default="interrupt"),
     wait: bool = Query(default=False),
 ) -> None:
     """Cancel an in-flight run (``interrupt`` keeps it, ``rollback`` deletes it)."""
-    state = get_state(request)
-    await state.run_ops.cancel_run(
-        str(thread_id), str(run_id), action=action, wait=wait
-    )
+    await run_ops.cancel_run(str(thread_id), str(run_id), action=action, wait=wait)
 
 
 @router.delete("/runs/{run_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_run(request: Request, thread_id: UUID, run_id: UUID) -> None:
+async def delete_run(run_ops: RunOpsDep, thread_id: UUID, run_id: UUID) -> None:
     """Delete a terminal run row."""
-    state = get_state(request)
-    await state.run_ops.delete_run(str(thread_id), str(run_id))
+    await run_ops.delete_run(str(thread_id), str(run_id))
 
 
 # --- Stateless runs -------------------------------------------------------
@@ -231,11 +222,12 @@ async def delete_run(request: Request, thread_id: UUID, run_id: UUID) -> None:
 
 @stateless_router.post("/runs", response_model=RunModel)
 @request_model(RunCreateRequest)
-async def create_stateless_run(request: Request, response: Response) -> RunModel:
+async def create_stateless_run(
+    request: Request, response: Response, run_ops: RunOpsDep
+) -> RunModel:
     """Execute a run on an ephemeral thread and return its metadata."""
     payload = await parse_request_model(request, RunCreateRequest)
-    state = get_state(request)
-    run = await state.run_ops.create_stateless_run(payload)
+    run = await run_ops.create_stateless_run(payload)
     if isinstance(run.metadata, dict) and "total_tokens" in run.metadata:
         response.headers["X-Tokens-Used"] = str(run.metadata["total_tokens"])
     # No Location header: the run's thread is deleted by the time this returns,
@@ -246,20 +238,20 @@ async def create_stateless_run(request: Request, response: Response) -> RunModel
 
 @stateless_router.post("/runs/wait")
 @request_model(RunCreateRequest)
-async def wait_stateless_run(request: Request) -> Any:
+async def wait_stateless_run(request: Request, run_ops: RunOpsDep) -> Any:
     """Execute a run on an ephemeral thread and return the graph's final state."""
     payload = await parse_request_model(request, RunCreateRequest)
-    state = get_state(request)
-    return await state.run_ops.wait_stateless_run(payload)
+    return await run_ops.wait_stateless_run(payload)
 
 
 @stateless_router.post("/runs/stream")
 @request_model(RunCreateRequest)
-async def stream_stateless_run(request: Request) -> StreamingResponse:
+async def stream_stateless_run(
+    request: Request, run_ops: RunOpsDep
+) -> StreamingResponse:
     """Execute a run on an ephemeral thread and stream its output as SSE."""
     payload = await parse_request_model(request, RunCreateRequest)
-    state = get_state(request)
-    _, event_stream = await state.run_ops.create_stateless_streaming_run(payload)
+    _, event_stream = await run_ops.create_stateless_streaming_run(payload)
     return StreamingResponse(
         event_stream,
         media_type="text/event-stream",
@@ -268,7 +260,7 @@ async def stream_stateless_run(request: Request) -> StreamingResponse:
 
 
 @stateless_router.post("/runs/batch")
-async def run_stateless_batch(request: Request) -> Any:
+async def run_stateless_batch(request: Request, run_ops: RunOpsDep) -> Any:
     """Execute several stateless runs and return their final states, in order.
 
     The body is a JSON array of run payloads. Parsed by hand rather than
@@ -300,5 +292,4 @@ async def run_stateless_batch(request: Request) -> Any:
                 detail=f"Run {index} in the batch is invalid: {exc}",
             ) from exc
 
-    state = get_state(request)
-    return serialize_value(await state.run_ops.run_stateless_batch(payloads))
+    return serialize_value(await run_ops.run_stateless_batch(payloads))
