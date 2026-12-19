@@ -14,11 +14,13 @@ final failure (with the test output tail) as a non-blocking system message.
 
 Which tree: the registered worktree of this repository (``git worktree
 list``) that holds the Stop payload's ``cwd``, else the checkout this script
-lives in. Each worktree keeps its own counter in its git dir.
+lives in. This checkout's counter is ``RETRY_MARKER``; each other worktree's
+sits beside it, keyed by the worktree's path.
 Desktop worktree sessions run the main checkout's copy of this hook with
 ``CLAUDE_PROJECT_DIR`` at the main checkout; only ``cwd`` names the worktree.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -63,38 +65,47 @@ def _registered_worktrees() -> "list[Path]":
     ]
 
 
-def _target(payload: object, inspecting: "list[Path]") -> _Target:
+def _tree_marker(tree: Path) -> Path:
+    """A linked worktree's retry marker: beside ``RETRY_MARKER``, keyed by path.
+
+    Kept beside the script (and ignored there by ``.gitignore``) so finding it
+    needs no git, and a git failure in the worktree is still counted against
+    the worktree.
+    """
+    digest = hashlib.sha256(str(tree).encode()).hexdigest()[:12]
+    return RETRY_MARKER.with_name(f"{RETRY_MARKER.name}-{digest}")
+
+
+def _common_dir(tree: Path) -> Path:
+    """Physical path of ``tree``'s common git dir (no --path-format)."""
+    return (tree / _git(["rev-parse", "--git-common-dir"], tree).strip()).resolve(
+        strict=True
+    )
+
+
+def _selected_tree(payload: object, inspecting: "list[Path]") -> Path:
     """The registered worktree holding the payload ``cwd``, else this checkout.
 
     Git never runs in the payload ``cwd`` itself: it is matched against the
     worktrees this repository registers, so a directory in another repository,
     or one whose ``.git`` file merely points at ours, is never validated (its
     ``.venv`` never runs). Paths compare physically (``resolve``), as the
-    settings command does with ``cd "$d" && pwd -P``; no --path-format.
-    ``inspecting`` records the directory git last ran in, for error messages.
+    settings command does with ``cd "$d" && pwd -P``.
     """
-    ours = _Target(PROJECT_DIR, RETRY_MARKER)
     cwd = payload.get("cwd") if isinstance(payload, dict) else None
     if not isinstance(cwd, str) or not cwd or not Path(cwd).is_absolute():
-        return ours
+        return PROJECT_DIR
     try:
         directory = Path(cwd).resolve(strict=True)
-    except OSError:
-        return ours  # gone: nothing to validate there
+    except (OSError, ValueError):  # gone, or unusable (e.g. a NUL byte)
+        return PROJECT_DIR
     inspecting.append(PROJECT_DIR)
     worktrees = _registered_worktrees()
-    project = PROJECT_DIR.resolve(strict=True)
     holders = [w for w in worktrees if w == directory or w in directory.parents]
     if not holders:
-        return ours  # outside this repository: never run its code
+        return PROJECT_DIR  # outside this repository: never run its code
     tree = max(holders, key=lambda w: len(w.parts))  # innermost (nested ones)
-    if tree == project:
-        return ours
-    inspecting.append(tree)
-    # The retry count belongs to the tree: every desktop worktree session
-    # runs the main checkout's copy of this script.
-    gitdir = _git(["rev-parse", "--absolute-git-dir"], tree).strip()
-    return _Target(tree, Path(gitdir).resolve(strict=True) / MARKER_NAME)
+    return PROJECT_DIR if tree == PROJECT_DIR.resolve(strict=True) else tree
 
 
 def _touched_code_paths(tree: Path) -> bool:
@@ -148,7 +159,16 @@ def main() -> None:
     inspecting = [PROJECT_DIR]
     target = _Target(PROJECT_DIR, RETRY_MARKER)
     try:
-        target = _target(payload, inspecting)
+        tree = _selected_tree(payload, inspecting)
+        if tree != PROJECT_DIR:
+            project_common = _common_dir(PROJECT_DIR)
+            # From here on, failures count against the worktree's own budget:
+            # every desktop worktree session runs this one copy of the script.
+            target = _Target(tree, _tree_marker(tree))
+            inspecting.append(tree)
+            if _common_dir(tree) != project_common:
+                # A stale registration whose path now holds another repository.
+                target = _Target(PROJECT_DIR, RETRY_MARKER)
         inspecting.append(target.tree)
         touched = _touched_code_paths(target.tree)
     except (OSError, RuntimeError, ValueError) as exc:

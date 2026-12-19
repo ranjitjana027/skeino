@@ -3,6 +3,7 @@
 import importlib.util
 import io
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -420,10 +421,24 @@ def test_stop_hook_validates_worktree_named_by_payload_cwd(
     assert not marker.exists()
 
 
+_FAIL = "raise SystemExit(1)\n"
+
+
+def _fake_pytest(root: Path) -> Path:
+    (main,) = (root / ".venv/lib").glob("python*/site-packages/pytest/__main__.py")
+    return main
+
+
 def _fail_tests(root: Path) -> None:
     """Make the fake pytest in ``root``'s ``.venv`` exit 1."""
-    (main,) = (root / ".venv/lib").glob("python*/site-packages/pytest/__main__.py")
-    main.write_text(main.read_text() + "raise SystemExit(1)\n")
+    main = _fake_pytest(root)
+    main.write_text(main.read_text() + _FAIL)
+
+
+def _pass_tests(root: Path) -> None:
+    """Undo :func:`_fail_tests`."""
+    main = _fake_pytest(root)
+    main.write_text(main.read_text().replace(_FAIL, ""))
 
 
 def test_stop_hook_keeps_a_retry_count_per_worktree(
@@ -439,16 +454,62 @@ def test_stop_hook_keeps_a_retry_count_per_worktree(
         _real_stop(monkeypatch, tmp_path, project, {"cwd": str(worktree)})
     # Another tree's near-exhausted budget does not make this one give up.
     assert exc.value.code == 2
-    assert str(worktree.resolve()) in capsys.readouterr().err
-    gitdir = project / ".git" / "worktrees" / "feature"
-    assert (gitdir / stop_hook.MARKER_NAME).read_text() == "1"
+    assert f"validating {worktree.resolve()}" in capsys.readouterr().err
+    marker = stop_hook._tree_marker(worktree.resolve())
+    assert marker != project_marker
+    assert marker.read_text() == "1"
     assert project_marker.read_text() == str(stop_hook.MAX_BLOCKS - 1)
-    # A green run here resets only this tree's count.
-    (main,) = (worktree / ".venv/lib").glob("python*/site-packages/pytest/__main__.py")
-    main.write_text(main.read_text().replace("raise SystemExit(1)\n", ""))
+    # Giving up clears only this tree's count, and names this tree.
+    marker.write_text(str(stop_hook.MAX_BLOCKS - 1))
     _real_stop(monkeypatch, tmp_path, project, {"cwd": str(worktree)})
-    assert not (gitdir / stop_hook.MARKER_NAME).exists()
+    message = json.loads(capsys.readouterr().out)["systemMessage"]
+    assert f"Validation of {worktree.resolve()}" in message
+    assert not marker.exists()
     assert project_marker.read_text() == str(stop_hook.MAX_BLOCKS - 1)
+    # A green run resets only this tree's count.
+    marker.write_text("1")
+    _pass_tests(worktree)
+    _real_stop(monkeypatch, tmp_path, project, {"cwd": str(worktree)})
+    assert not marker.exists()
+    assert project_marker.read_text() == str(stop_hook.MAX_BLOCKS - 1)
+    # So does a clean tree (the agent reverted its change).
+    marker.write_text("2")
+    (worktree / "src/skeino/edited.py").unlink()
+    _real_stop(monkeypatch, tmp_path, project, {"cwd": str(worktree)})
+    assert not marker.exists()
+    assert project_marker.read_text() == str(stop_hook.MAX_BLOCKS - 1)
+
+
+@pytest.mark.parametrize("subdir", ["", "src/skeino"])
+def test_stop_hook_counts_the_project_itself_beside_the_script(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, subdir: str
+) -> None:
+    # A cwd in the hook's own checkout (the CLI case) uses RETRY_MARKER, the
+    # same counter as a payload without cwd: one tree, one budget.
+    project, _ = _project_with_worktree(tmp_path, nested=True)
+    (project / "src/skeino/edited.py").write_text("x = 1\n")
+    _fail_tests(project)
+    (tmp_path / "link").symlink_to(project, target_is_directory=True)
+    marker = tmp_path / ".marker"
+    marker.write_text(str(stop_hook.MAX_BLOCKS - 1))
+    _real_stop(monkeypatch, tmp_path, tmp_path / "link", {"cwd": str(project / subdir)})
+    assert not marker.exists()  # gave up on the shared budget
+    assert _ran_in(project) == project.resolve()
+
+
+def test_stop_hook_ignores_a_reused_worktree_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A worktree deleted without ``git worktree prune`` stays registered; an
+    # unrelated repository later created at its path must not run.
+    project, worktree = _project_with_worktree(tmp_path)
+    (project / "src/skeino/edited.py").write_text("x = 1\n")
+    shutil.rmtree(worktree)
+    _repo_with_dev_env(worktree)
+    (worktree / "src/skeino/edited.py").write_text("x = 1\n")
+    _real_stop(monkeypatch, tmp_path, project, {"cwd": str(worktree)})
+    assert _ran_in(project) == project.resolve()
+    assert not (worktree / "pytest-ran").exists()
 
 
 @pytest.mark.parametrize(
@@ -479,7 +540,8 @@ def test_stop_hook_ignores_payload_cwd_outside_the_repository(
 
 
 @pytest.mark.parametrize(
-    "payload", ["not json", [], {"cwd": 3}, {"cwd": ""}, {"cwd": "src"}]
+    "payload",
+    ["not json", [], {"cwd": 3}, {"cwd": ""}, {"cwd": "src"}, {"cwd": "/x\x00y"}],
 )
 def test_stop_hook_falls_back_to_project_on_unusable_payload(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, payload: object
@@ -491,14 +553,13 @@ def test_stop_hook_falls_back_to_project_on_unusable_payload(
     assert _ran_in(project) == project.resolve()
 
 
-def test_stop_hook_blocks_when_payload_worktree_cannot_be_resolved(
+def test_stop_hook_blocks_when_payload_worktree_cannot_be_inspected(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # A git failure in the payload's worktree fails closed through the retry
-    # budget, even though the project's own ``git status`` is clean, and the
-    # message names the worktree, not the project.
+    # A git failure in the payload's worktree fails closed through that
+    # worktree's retry budget, and every message names the worktree.
     project, worktree = tmp_path / "project", tmp_path / "wt"
     project.mkdir()
     worktree.mkdir()
@@ -506,17 +567,18 @@ def test_stop_hook_blocks_when_payload_worktree_cannot_be_resolved(
     monkeypatch.setattr(stop_hook, "PROJECT_DIR", project)
     monkeypatch.setattr(stop_hook, "RETRY_MARKER", marker)
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"cwd": str(worktree)})))
-    calls: list[list[str]] = []
+    calls: list[tuple[list[str], object]] = []
 
-    def run(cmd: list[str], **_: object) -> SimpleNamespace:
-        calls.append(cmd)
-        if "worktree" in cmd:
+    def run(cmd: list[str], cwd: object = None, **_: object) -> SimpleNamespace:
+        calls.append((cmd, cwd))
+        if cmd[1:3] == ["worktree", "list"]:
             listing = f"worktree {project}\n\nworktree {worktree}\n"
             return SimpleNamespace(returncode=0, stdout=listing, stderr="")
-        if "rev-parse" in cmd:
-            return SimpleNamespace(returncode=128, stdout="", stderr="git failed")
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if cmd[1:3] == ["rev-parse", "--git-common-dir"]:
+            return SimpleNamespace(returncode=0, stdout=f"{project}/.git\n", stderr="")
+        return SimpleNamespace(returncode=128, stdout="", stderr="git failed")
 
+    (project / ".git").mkdir()
     monkeypatch.setattr(
         stop_hook,
         "subprocess",
@@ -527,6 +589,11 @@ def test_stop_hook_blocks_when_payload_worktree_cannot_be_resolved(
     assert exc.value.code == 2
     err = capsys.readouterr().err
     assert "git failed" in err
+    assert f"validating {worktree.resolve()}" in err
     assert f"works in {worktree.resolve()}" in err
-    assert marker.read_text() == "1"
-    assert all(cmd[0] == "git" for cmd in calls)
+    assert stop_hook._tree_marker(worktree.resolve()).read_text() == "1"
+    assert not marker.exists()
+    assert calls[-1] == (
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        worktree.resolve(),
+    )
