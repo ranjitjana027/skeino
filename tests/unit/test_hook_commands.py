@@ -10,6 +10,7 @@ treats as "block").
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -47,7 +48,11 @@ def _project(root: Path, script: str, label: str) -> Path:
 
 
 def _run(
-    event: str, cwd: Path, project_dir: Path | None, ceiling: Path
+    event: str,
+    cwd: Path,
+    project_dir: Path | None,
+    ceiling: Path,
+    path_prefix: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.pop("CLAUDE_PROJECT_DIR", None)
@@ -55,6 +60,8 @@ def _run(
     env["GIT_CEILING_DIRECTORIES"] = str(ceiling)
     if project_dir is not None:
         env["CLAUDE_PROJECT_DIR"] = str(project_dir)
+    if path_prefix is not None:
+        env["PATH"] = f"{path_prefix}{os.pathsep}{env['PATH']}"
     return subprocess.run(
         ["sh", "-c", _command(event)],
         cwd=cwd,
@@ -90,12 +97,21 @@ def test_hook_ignores_other_repository_in_cwd(
     assert not (other / "ran").exists()
 
 
-@pytest.mark.parametrize(("event", "script", "missing_exit"), HOOKS)
-def test_hook_prefers_linked_worktree_of_the_project(
-    tmp_path: Path, event: str, script: str, missing_exit: int
+@pytest.mark.parametrize(
+    ("event", "script", "expected"),
+    [
+        # The edit gate is a security control: always the trusted project copy,
+        # never one the agent can edit in the worktree.
+        ("PreToolUse", "protect-files.py", "project"),
+        # The stop guard must validate the worktree being edited.
+        ("Stop", "run-tests-on-stop.py", "worktree"),
+    ],
+)
+def test_hook_choice_in_linked_worktree_of_the_project(
+    tmp_path: Path, event: str, script: str, expected: str
 ) -> None:
     # A session that started in the main checkout and moved into a linked
-    # worktree must validate the worktree it is editing, not the main one.
+    # worktree (Claude Code keeps CLAUDE_PROJECT_DIR at the main checkout).
     project = _project(tmp_path / "project", script, "project")
     git = ["git", "-C", str(project), "-c", "user.name=t", "-c", "user.email=t@t"]
     subprocess.run([*git, "add", "-A"], check=True)
@@ -109,8 +125,49 @@ def test_hook_prefers_linked_worktree_of_the_project(
     )
     result = _run(event, worktree / ".claude", project, tmp_path)
     assert result.returncode == 0, result.stderr
-    assert (worktree / "ran").read_text().startswith("worktree:")
-    assert not (project / "ran").exists()
+    other = "project" if expected == "worktree" else "worktree"
+    ran = {"project": project / "ran", "worktree": worktree / "ran"}
+    assert ran[expected].read_text().startswith(f"{expected}:")
+    assert not ran[other].exists()
+
+
+def test_stop_hook_never_runs_another_repository_on_old_git(tmp_path: Path) -> None:
+    # git < 2.31 has no --path-format: it echoes the unknown option and prints a
+    # relative common dir, so two unrelated repositories looked identical.
+    script = "run-tests-on-stop.py"
+    project = _project(tmp_path / "project", script, "project")
+    other = _project(tmp_path / "other", script, "other")
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    real_git = shutil.which("git")
+    assert real_git
+    shim = tools / "git"
+    shim.write_text(
+        "#!/bin/sh\n"
+        'for a in "$@"; do case $a in --path-format=*)\n'
+        '  printf "%s\\n" "$a"; exec ' + real_git + " rev-parse --git-common-dir;;\n"
+        "esac; done\n"
+        f'exec {real_git} "$@"\n'
+    )
+    shim.chmod(0o755)
+    result = _run("Stop", other, project, tmp_path, path_prefix=tools)
+    assert result.returncode == 0, result.stderr
+    assert (project / "ran").read_text().startswith("project:")
+    assert not (other / "ran").exists()
+
+
+@pytest.mark.parametrize(("event", "script", "missing_exit"), HOOKS)
+def test_hook_uses_non_git_project_dir_from_outside_any_repo(
+    tmp_path: Path, event: str, script: str, missing_exit: int
+) -> None:
+    # An exported tree (no .git) still supplies its own hooks.
+    project = _project(tmp_path / "project", script, "project")
+    shutil.rmtree(project / ".git")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    result = _run(event, elsewhere, project, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert (project / "ran").read_text().startswith("project:")
 
 
 @pytest.mark.parametrize(("event", "script", "missing_exit"), HOOKS)
