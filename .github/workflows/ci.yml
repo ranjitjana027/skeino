@@ -8,6 +8,11 @@ on:
       - "tests/**"
       - "pyproject.toml"
       - "poetry.lock"
+      - "poetry.toml"
+      - "scripts/**"
+      - ".claude/hooks/**"
+      - ".claude/settings.json"
+      - ".codex/hooks.json"
       - ".github/workflows/ci.yml"
       - "codecov.yml"
   pull_request:

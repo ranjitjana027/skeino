@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Stop hook: don't let a turn end with a broken test suite.
 
-When the working tree has uncommitted changes under ``src/`` or ``tests/``,
-run the full pytest suite (in-memory, sub-second) before Claude is allowed to
+When the working tree has uncommitted code or environment tooling changes,
+run the full pytest suite with coverage before either agent is allowed to
 stop. On failure, exit 2 so the failure output is fed back and the turn
 continues until the suite is green.
 
@@ -14,6 +14,7 @@ final failure (with the test output tail) as a non-blocking system message.
 """
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -30,7 +31,7 @@ MAX_BLOCKS = 3
 
 
 def _touched_code_paths() -> bool:
-    """True if the working tree has staged/unstaged/untracked src or test .py files."""
+    """Detect staged, unstaged, and untracked code or environment tooling."""
     result = subprocess.run(
         # --untracked-files=all lists files inside brand-new directories too.
         ["git", "status", "--porcelain", "--untracked-files=all"],
@@ -39,12 +40,26 @@ def _touched_code_paths() -> bool:
         text=True,
         check=False,
     )
+    if result.returncode:
+        raise RuntimeError(f"Cannot inspect worktree changes: {result.stderr}")
     for line in result.stdout.splitlines():
         # Porcelain format: ``XY path`` (or ``XY old -> new`` for renames).
         # Check both sides so moving a file out of src/ or tests/ still counts.
         for part in line[3:].split(" -> "):
             path = part.strip().strip('"')
-            if path.endswith(".py") and path.startswith(("src/", "tests/")):
+            if (
+                path.endswith(".py")
+                and path.startswith(("src/", "tests/"))
+                or path.startswith(("scripts/", ".claude/hooks/"))
+                or path
+                in {
+                    "pyproject.toml",
+                    "poetry.lock",
+                    "poetry.toml",
+                    ".claude/settings.json",
+                    ".codex/hooks.json",
+                }
+            ):
                 return True
     return False
 
@@ -62,17 +77,56 @@ def main() -> None:
     except (json.JSONDecodeError, ValueError):
         pass  # Payload is informational here; never break stopping over it.
 
-    if not _touched_code_paths():
+    try:
+        touched = _touched_code_paths()
+    except (OSError, RuntimeError) as exc:
+        print(f"Stop blocked: {exc}", file=sys.stderr)
+        sys.exit(2)
+    if not touched:
         RETRY_MARKER.unlink(missing_ok=True)
         return
 
-    result = subprocess.run(
-        ["poetry", "run", "pytest", "-q", "-x"],
-        cwd=PROJECT_DIR,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    # Clear inherited Python/Poetry overrides and use local tools for subprocesses.
+    env = os.environ.copy()
+    for key in ("PYTHONPATH", "PYTHONHOME", "CONDA_PREFIX", "POETRY_ACTIVE"):
+        env.pop(key, None)
+    env["VIRTUAL_ENV"] = str(PROJECT_DIR / ".venv")
+    env["PATH"] = str(PROJECT_DIR / ".venv/bin") + os.pathsep + env.get("PATH", "")
+    python = PROJECT_DIR / ".venv" / "bin" / "python"
+    try:
+        if (PROJECT_DIR / ".venv").is_symlink():
+            raise OSError("Refusing a symlinked .venv")
+        result = subprocess.run(
+            [str(python), str(PROJECT_DIR / "scripts/check_dev_env.py")],
+            cwd=PROJECT_DIR,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode:
+            result.stderr += (
+                "\nRun sh scripts/setup-dev.sh python3.13 in this worktree.\n"
+            )
+        else:
+            result = subprocess.run(
+                [str(python), "-m", "pytest", "--cov", "-q", "-x"],
+                cwd=PROJECT_DIR,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+    except OSError as exc:
+        result = subprocess.CompletedProcess(
+            args=[str(python)],
+            returncode=1,
+            stdout="",
+            stderr=(
+                f"Cannot run this worktree's tests: {exc}\n"
+                "Run sh scripts/setup-dev.sh python3.13 in this worktree.\n"
+            ),
+        )
     if result.returncode == 0:
         RETRY_MARKER.unlink(missing_ok=True)
         return
@@ -87,7 +141,7 @@ def main() -> None:
             json.dumps(
                 {
                     "systemMessage": (
-                        "Test suite is still failing after "
+                        "Worktree validation is still failing after "
                         f"{MAX_BLOCKS - 1} blocked attempts; the stop guard "
                         "gave up. Report this failure.\n\n" + tail
                     )
@@ -98,7 +152,7 @@ def main() -> None:
     RETRY_MARKER.write_text(str(blocks))
 
     print(
-        "Stop blocked: the test suite is failing after your changes "
+        "Stop blocked: worktree validation failed after your changes "
         f"(attempt {blocks}/{MAX_BLOCKS}). Fix the regression before "
         "finishing the turn, or revert the offending change.\n\n" + tail,
         file=sys.stderr,

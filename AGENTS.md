@@ -10,7 +10,7 @@ Dev env uses Poetry (Python 3.11–3.13). The five checks below run in CI and
 **all must pass** before a PR merges:
 
 ```bash
-poetry install
+sh scripts/setup-dev.sh python3.13 # per-worktree .venv, all database extras
 poetry run ruff format --check .   # formatting (use `ruff format .` to fix)
 poetry run ruff check .            # lint (use `ruff check --fix .`)
 poetry run mypy src                # strict types
@@ -27,7 +27,7 @@ Infra-backed API tests (local-only, not part of the five checks; needs Docker):
 
 ```bash
 docker compose up -d --wait
-poetry install --all-extras --with redis
+sh scripts/setup-dev.sh python3.13 --with redis
 poetry run pytest tests/api
 docker compose down -v
 ```
@@ -109,7 +109,7 @@ see `review-and-merge-prs`; to ship a release, see `cut-release`.
   backend has is a strict xfail in that backend's `KNOWN_GAPS`.
 - `tests/api/` runs against **real** Postgres/Mongo/Redis from
   `docker-compose.yml` with a real LangGraph echo graph. It is excluded from
-  plain `pytest` via `testpaths` (keeps the default suite sub-second) — run it
+  plain `pytest` via `testpaths` (keeps the default suite self-contained) — run it
   explicitly with `poetry run pytest tests/api`; it fails loud when the
   services are down.
 
@@ -144,3 +144,14 @@ Verified against this codebase — don't "fix" these:
   or checks that could not run. Hooks provide a pytest guard, not all five checks.
 - When both agents work concurrently, use separate branches and git worktrees.
   Do not switch branches or alter the other agent's worktree.
+- Each worktree owns its `.venv`. Run `sh scripts/setup-dev.sh python3.13`
+  there before working (Python 3.11/3.12 also supported). Never reuse or delete
+  another worktree's environment, or run installs from an activated foreign venv.
+  Before checks, `poetry env info --path` must point to this worktree's `.venv`
+  and `poetry run python -c 'import skeino; print(skeino.__file__)'` must point
+  to this worktree's `src/skeino`. Deactivate foreign environments first.
+- Create task worktrees from `origin/main` after `git fetch origin`, rather
+  than checking out `main` in a checkout another agent may be using. Review
+  and merge work stays in its assigned worktree too. Coordinate Docker-backed
+  tests: the default Compose stack/volumes are shared; never tear down another
+  agent's services.

@@ -37,3 +37,6 @@ junit.xml
 .DS_Store
 .claude/hooks/.stop-test-blocks
 .claude/hooks/.codex-stop-test-blocks
+.claude/worktrees/
+.claude/settings.local.json
+CLAUDE.local.md

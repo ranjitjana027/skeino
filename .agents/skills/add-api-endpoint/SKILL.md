@@ -17,8 +17,13 @@ as `api/` (thin) → `ops/` (logic) → `persistence/` + `streaming/`, with pyda
 
 ## 0. Branch & issue
 
-- `git checkout main && git pull`, then `git checkout -b feat/<slug>` (or
-  `fix/<slug>`). Branch off latest `main`, never off another open branch.
+- Follow `AGENTS.md` and `CONTRIBUTING.md` for worktree isolation. Fetch
+  `origin`, then create a dedicated worktree from `origin/main` with
+  `git worktree add ../skeino-<slug> -b feat/<slug> origin/main` (or `fix/<slug>`).
+  Work there; never switch another agent's checkout or reuse its environment.
+- Run `sh scripts/setup-dev.sh python3.13` in the task worktree. Verify
+  `poetry env info --path` points to its `.venv` and `skeino.__file__` to its
+  `src/skeino` before checks. Deactivate foreign environments/import overrides.
 - For a feature, ensure a tracking issue exists (Problem/motivation → Proposed
   solution → Design questions → Relevant code). The PR will `Closes #N`.
 
@@ -75,15 +80,19 @@ checkpoints by id, and a deletable checkpointer.
 
 ## 5. Verify, commit, PR
 
+Format edited Python files with `poetry run ruff format <paths>` before checking.
+
 ```bash
-poetry run ruff format . && poetry run ruff check . \
-  && poetry run mypy src && poetry run bandit -r src && poetry run pytest
+poetry run ruff format --check . && poetry run ruff check . \
+  && poetry run mypy src && poetry run bandit -r src && poetry run pytest --cov
 ```
 
 Commit only the files for this change (leave unrelated working-tree edits like
-`.claude/settings.json` alone). Push and open the PR with
+`.claude/settings.json` alone). Push with `git push -u origin HEAD` (so the task
+branch tracks itself, rather than `origin/main`) and open the PR with
 `.github/PULL_REQUEST_TEMPLATE.md`, `Closes #N`, and a behaviour-change note if
 any. Then use the `respond-to-pr-review` skill for review feedback.
+Create PRs as drafts unless the user requests otherwise.
 
 ## Scope notes
 

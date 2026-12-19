@@ -10,6 +10,15 @@ description: >-
 
 # Respond to PR review comments
 
+## Worktree and environment
+
+Read `AGENTS.md` and `CONTRIBUTING.md`. Use a dedicated worktree on the PR's
+branch; inspect `git worktree list` first. If another agent owns that branch,
+coordinate a handoff before editing it. Never switch or modify its checkout.
+Run `sh scripts/setup-dev.sh python3.13` in your worktree and verify Poetry's
+environment is its `.venv` and `skeino.__file__` is its `src/skeino`.
+Deactivate foreign environments and clear Python import overrides before checks.
+
 ## 1. Fetch the comments
 
 For each open PR (focus the newest first), pull inline review comments and
@@ -43,7 +52,8 @@ pass vacuously (e.g. the fake graph ignores the thing under test).
 ## 3. Fix the valid ones
 
 Apply the fix with a test that would fail without it, then run the full check
-suite (`ruff format` / `ruff check` / `mypy src` / `bandit -r src` / `pytest`).
+suite (`poetry run ruff format --check .`, `poetry run ruff check .`,
+`poetry run mypy src`, `poetry run bandit -r src`, `poetry run pytest --cov`).
 Commit on the PR branch with a message that names the feedback addressed.
 
 ## 4. Reply and resolve

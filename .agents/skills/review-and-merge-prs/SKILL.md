@@ -10,6 +10,15 @@ description: >-
 
 # Review and merge open PRs
 
+## Worktree and environment
+
+Follow `AGENTS.md` and `CONTRIBUTING.md`. Inspect `git worktree list` before
+checking out a PR branch. Use a dedicated worktree; if another agent owns that
+branch, coordinate a handoff before edits or merges. Never switch its checkout.
+Run `sh scripts/setup-dev.sh python3.13` in your worktree; confirm Poetry uses
+its `.venv` and `skeino.__file__` points to its `src/skeino`. Deactivate foreign
+environments and clear Python import overrides before running checks.
+
 ## 1. List and read
 
 ```bash
@@ -38,6 +47,10 @@ Hold each PR to skeino's definition of done (see `AGENTS.md`):
   valid; `asyncio_mode=auto` needs no `@pytest.mark.asyncio`.
 
 ## 3. Confirm CI
+
+If the PR is a draft, mark it ready with `gh pr ready <N>` so review bots can
+run. Re-read comments and address valid findings after this transition, and
+wait for any new checks before merging.
 
 ```bash
 gh pr checks <N> --watch --interval 20
@@ -68,11 +81,14 @@ Merge the clean one first. Then update the other branch and resolve the
 **additive** conflicts (keep both sides — both add adjacent code):
 
 ```bash
-git checkout <branchB> && git merge origin/main   # surfaces conflicts
+# In the worktree assigned to branchB, after coordinating ownership:
+git fetch origin
+git merge origin/main   # surfaces conflicts
 # edit each file: keep both blocks, delete the <<<<<<< / ======= / >>>>>>> markers
-poetry run ruff format . && poetry run ruff check . \
-  && poetry run mypy src && poetry run bandit -r src && poetry run pytest
-git commit --no-edit && git push
+poetry run ruff format <edited-python-paths>
+poetry run ruff format --check . && poetry run ruff check . \
+  && poetry run mypy src && poetry run bandit -r src && poetry run pytest --cov
+git commit --no-edit && git push -u origin HEAD
 ```
 
 Wait for CI to go green again on the updated branch before merging.
@@ -84,12 +100,15 @@ that the PR author can't self-supply (solo maintainer), and a
 `RepositoryRole:admin` bypass actor is configured — so merge with `--admin`:
 
 ```bash
-gh pr merge <N> --squash --delete-branch --admin
-git checkout main && git pull
+gh pr merge <N> --squash --admin
+git fetch origin main
 ```
 
 Verify the linked issue auto-closed (`gh issue view <issue> --json state`), then
-delete stale local branches.
+delete stale local branches only when no worktree or other agent uses them.
+Keep branch cleanup separate: `--delete-branch` can also switch the local
+checkout. Coordinate cleanup with its owner after merging; do not update
+another checkout's `main`.
 
 ## 7. Don't release implicitly
 
