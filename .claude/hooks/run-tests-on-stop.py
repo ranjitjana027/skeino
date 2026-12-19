@@ -2,7 +2,7 @@
 """Stop hook: don't let a turn end with a broken test suite.
 
 When the working tree has uncommitted changes under ``src/`` or ``tests/``,
-run the full pytest suite (in-memory, sub-second) before Claude is allowed to
+run the full pytest suite with coverage before either agent is allowed to
 stop. On failure, exit 2 so the failure output is fed back and the turn
 continues until the suite is green.
 
@@ -14,6 +14,7 @@ final failure (with the test output tail) as a non-blocking system message.
 """
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -66,13 +67,32 @@ def main() -> None:
         RETRY_MARKER.unlink(missing_ok=True)
         return
 
-    result = subprocess.run(
-        ["poetry", "run", "pytest", "-q", "-x"],
-        cwd=PROJECT_DIR,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    # Use this worktree's interpreter even if the parent shell activated a
+    # different checkout. PYTHONPATH/PYTHONHOME can override that isolation.
+    env = os.environ.copy()
+    for key in ("PYTHONPATH", "PYTHONHOME", "CONDA_PREFIX"):
+        env.pop(key, None)
+    env["VIRTUAL_ENV"] = str(PROJECT_DIR / ".venv")
+    python = PROJECT_DIR / ".venv" / "bin" / "python"
+    try:
+        result = subprocess.run(
+            [str(python), "-m", "pytest", "--cov", "-q", "-x"],
+            cwd=PROJECT_DIR,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        result = subprocess.CompletedProcess(
+            args=[str(python)],
+            returncode=1,
+            stdout="",
+            stderr=(
+                f"Cannot run this worktree's tests: {exc}\n"
+                "Run sh scripts/setup-dev.sh python3.13 in this worktree.\n"
+            ),
+        )
     if result.returncode == 0:
         RETRY_MARKER.unlink(missing_ok=True)
         return

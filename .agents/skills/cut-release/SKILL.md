@@ -29,9 +29,16 @@ publish (default yes) or a dry run.
 ## 2. Branch and bump
 
 ```bash
-git checkout main && git pull
-git checkout -b release/X.Y.Z
+git fetch origin
+git worktree add ../skeino-release-X.Y.Z -b release/X.Y.Z origin/main
+cd ../skeino-release-X.Y.Z
+sh scripts/setup-dev.sh python3.13
 ```
+
+Follow `AGENTS.md` and `CONTRIBUTING.md`: never switch another agent's checkout.
+Confirm `poetry env info --path` points to this worktree's `.venv` and
+`skeino.__file__` to its `src/skeino`. Deactivate foreign environments and clear
+Python import overrides before checks. Never remove a shared cached environment.
 
 - `pyproject.toml`: set `version = "X.Y.Z"`.
 
@@ -56,7 +63,8 @@ older links. Sanity-check the rendered section.
 ## 4. Verify the build
 
 ```bash
-poetry run ruff check . && poetry run mypy src && poetry run pytest
+poetry run ruff format --check . && poetry run ruff check . \
+  && poetry run mypy src && poetry run bandit -r src && poetry run pytest --cov
 rm -rf dist && poetry build      # expect skeino-X.Y.Z.tar.gz + ...-py3-none-any.whl
 ```
 
@@ -66,23 +74,35 @@ rm -rf dist && poetry build      # expect skeino-X.Y.Z.tar.gz + ...-py3-none-any
 git add pyproject.toml CHANGELOG.md changelog.d
 git commit -m "chore(release): X.Y.Z"
 git push -u origin release/X.Y.Z
-gh pr create --title "chore(release): X.Y.Z" --body "<summary of the release>"
+release_body="$(mktemp)"
+# Write the completed PR template to "$release_body" before the next command.
+gh pr create --draft --title "chore(release): X.Y.Z" --body-file "$release_body"
 ```
+
+Prepare the body from `.github/PULL_REQUEST_TEMPLATE.md`. Mark the draft ready
+when reviewable before merging; omit `--draft` only if the user requests it.
 
 Wait for green CI (`gh pr checks <N> --watch`). Merge **squash** (the repo allows
 squash only) — admin override is needed because of the solo-maintainer ruleset
 (see `review-and-merge-prs`):
 
 ```bash
-gh pr merge <N> --squash --delete-branch --admin
-git checkout main && git pull
+gh pr merge <N> --squash --admin
+git fetch origin main
 ```
 
 Tag the merge commit and push (this is what triggers publishing):
 
 ```bash
-git tag -a vX.Y.Z -m "skeino X.Y.Z" && git push origin vX.Y.Z
+release_commit="$(gh pr view <N> --json mergeCommit --jq '.mergeCommit.oid')"
+git tag -a vX.Y.Z "$release_commit" -m "skeino X.Y.Z"
+git push origin vX.Y.Z
 ```
+
+Tag the confirmed release PR merge commit, not the release worktree's old HEAD.
+Do not switch the main checkout or delete another agent's branch/worktree.
+Keep branch cleanup separate from `gh pr merge`; `--delete-branch` can switch
+the local checkout. Remove only the release worktree/branch you own when done.
 
 ## 6. Watch publish + verify PyPI
 
@@ -116,8 +136,9 @@ release changed anything user-visible — settings, endpoints, install/extras,
 defaults, or scope — update that skill so it doesn't drift.
 
 ```bash
-gh repo clone ranjitjana027/skills /tmp/skills-repo
-cd /tmp/skills-repo
+marketplace_dir="$(mktemp -d)"
+gh repo clone ranjitjana027/skills "$marketplace_dir/skills"
+cd "$marketplace_dir/skills"
 # Update on the open skeino-skill PR branch if one exists, else branch off main:
 git checkout add-skeino-skill 2>/dev/null || git checkout -b chore/skeino-vX.Y.Z main
 # edit skills/skeino/SKILL.md to match this release (settings table, endpoints,

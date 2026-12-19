@@ -3,6 +3,7 @@
 import importlib.util
 import io
 import json
+import subprocess
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -143,3 +144,60 @@ def test_stop_hook_reports_final_failure_when_it_gives_up(
     out = json.loads(capsys.readouterr().out)
     assert "FAILED test_x" in out["systemMessage"]
     assert not marker.exists()
+
+
+def test_stop_hook_uses_own_environment_and_coverage(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _failing_suite(monkeypatch, tmp_path)
+    monkeypatch.setattr(stop_hook, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("VIRTUAL_ENV", "/other-worktree/.venv")
+    monkeypatch.setenv("PYTHONPATH", "/other-worktree/src")
+    monkeypatch.setenv("PYTHONHOME", "/other-python")
+    monkeypatch.setenv("CONDA_PREFIX", "/other-conda")
+    calls: list[tuple[list[str], dict[str, object]]] = []
+
+    def run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        calls.append((cmd, kwargs))
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(stop_hook, "subprocess", SimpleNamespace(run=run))
+    stop_hook.main()
+    cmd, kwargs = calls[0]
+    assert cmd == [
+        str(tmp_path / ".venv/bin/python"),
+        "-m",
+        "pytest",
+        "--cov",
+        "-q",
+        "-x",
+    ]
+    assert kwargs["cwd"] == tmp_path
+    env = kwargs["env"]
+    assert isinstance(env, dict)
+    assert env["VIRTUAL_ENV"] == str(tmp_path / ".venv")
+    assert not {"PYTHONPATH", "PYTHONHOME", "CONDA_PREFIX"}.intersection(env)
+
+
+def test_stop_hook_blocks_when_local_interpreter_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _failing_suite(monkeypatch, tmp_path)
+
+    def run(cmd: list[str], **_: object) -> SimpleNamespace:
+        raise FileNotFoundError(cmd[0])
+
+    monkeypatch.setattr(
+        stop_hook,
+        "subprocess",
+        SimpleNamespace(
+            run=run,
+            CompletedProcess=subprocess.CompletedProcess,
+        ),
+    )
+    with pytest.raises(SystemExit) as exc:
+        stop_hook.main()
+    assert exc.value.code == 2
+    assert "setup-dev.sh" in capsys.readouterr().err

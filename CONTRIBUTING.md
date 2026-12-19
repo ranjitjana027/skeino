@@ -10,7 +10,7 @@ skeino uses [Poetry](https://python-poetry.org/) and targets Python 3.11+.
 ```bash
 git clone https://github.com/ranjitjana027/skeino.git
 cd skeino
-poetry install
+sh scripts/setup-dev.sh python3.13
 ```
 
 ## Working with Codex and Claude Code
@@ -33,6 +33,11 @@ that supports project hooks; inspect `/hooks` to confirm they loaded. See the
 The hook commands assume a POSIX shell (`python3`, `$(git rev-parse ...)`) and have
 not been tested on native Windows; use WSL there, or add a `commandWindows`
 override in `.codex/hooks.json`.
+The stop hook invokes this worktree's `.venv/bin/python` directly, removes
+foreign Python import overrides, and runs `pytest --cov`. A missing environment
+is reported as a failure; it never falls back to a cached Poetry environment.
+Hooks are a convenience guard, not a substitute for running all five checks.
+
 The shared skills are linked into `.claude/skills/` with symlinks, so the checkout
 must support them (`git config core.symlinks true`, or WSL on Windows). If
 `.claude/skills/cut-release` is a one-line file instead of a directory, Claude
@@ -44,12 +49,41 @@ For simultaneous work, give each agent its own branch and git worktree.
 For example, from a clean checkout:
 
 ```bash
-git worktree add ../skeino-codex -b feat/codex-task
-git worktree add ../skeino-claude -b feat/claude-task
+git fetch origin
+git worktree add ../skeino-codex -b feat/codex-task origin/main
+git worktree add ../skeino-claude -b feat/claude-task origin/main
 ```
 
-Open each agent in its assigned worktree and install dependencies there with
-`poetry install`. Both agents must run the required checks below.
+Open each agent in its assigned worktree and run this there:
+
+```bash
+sh scripts/setup-dev.sh python3.13
+poetry env info --path
+poetry run python -c 'import skeino; print(skeino.__file__)'
+```
+
+The environment must be `<worktree>/.venv` and the import must be
+`<worktree>/src/skeino/__init__.py`. Python 3.11 or 3.12 can be supplied instead.
+The setup script installs all database extras, as CI does, and verifies both
+paths. It creates a local environment even when Poetry has an older cached one,
+without deleting or modifying that cached environment. It also ignores a
+foreign activated virtualenv during setup. In your interactive shell, deactivate
+any other environment and unset `PYTHONPATH`/`PYTHONHOME` overrides before using
+`poetry run`; Poetry otherwise honors an activated environment ahead of project
+settings. See [Poetry environment selection](https://python-poetry.org/docs/managing-environments/).
+
+`poetry.toml` defaults new environments to `.venv`. Do not symlink or share that
+directory, and do not run `poetry env remove --all` to fix a worktree: another
+agent may still use the cached environment. Existing worktrees need the setup
+script too once these changes reach their branches. Setup can be rerun after
+dependency changes; it never clears an existing `.venv`.
+
+Keep branch switches, commits, merges, and cleanup in your assigned worktree.
+Do not switch the main checkout's branch while another agent uses it. Git
+worktrees share refs, so coordinate changes to the same branch. Both agents must
+run the required checks below. Docker API tests also need coordination: the
+default Compose stack and named volumes are shared. Only tear them down when
+the other agent is finished using them.
 
 ## Running the checks
 
@@ -60,7 +94,7 @@ poetry run ruff format --check .   # formatting
 poetry run ruff check .            # lint
 poetry run mypy src                # static types (strict)
 poetry run bandit -r src           # security scan
-poetry run pytest                  # unit + integration tests
+poetry run pytest --cov            # unit + integration, coverage gate
 ```
 
 To auto-fix formatting and lint issues:
@@ -79,7 +113,7 @@ persistence or streaming code:
 
 ```bash
 docker compose up -d --wait
-poetry install --all-extras --with redis
+sh scripts/setup-dev.sh python3.13 --with redis
 poetry run pytest tests/api
 docker compose down -v
 ```

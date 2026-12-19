@@ -15,7 +15,7 @@
 - [ ] `poetry run ruff check .` passes
 - [ ] `poetry run mypy src` passes
 - [ ] `poetry run bandit -r src` passes
-- [ ] `poetry run pytest` passes
+- [ ] `poetry run pytest --cov` passes (including the coverage gate)
 - [ ] Added/updated tests for the change
 - [ ] Added a changelog fragment in `changelog.d/` (not a direct `CHANGELOG.md` edit)
 - [ ] Updated docs/README where relevant
