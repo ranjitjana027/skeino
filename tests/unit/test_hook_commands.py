@@ -91,6 +91,29 @@ def test_hook_ignores_other_repository_in_cwd(
 
 
 @pytest.mark.parametrize(("event", "script", "missing_exit"), HOOKS)
+def test_hook_prefers_linked_worktree_of_the_project(
+    tmp_path: Path, event: str, script: str, missing_exit: int
+) -> None:
+    # A session that started in the main checkout and moved into a linked
+    # worktree must validate the worktree it is editing, not the main one.
+    project = _project(tmp_path / "project", script, "project")
+    git = ["git", "-C", str(project), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "init"], check=True)
+    worktree = tmp_path / "worktree"
+    subprocess.run([*git, "worktree", "add", "-q", str(worktree)], check=True)
+    (worktree / ".claude" / "hooks" / script).write_text(
+        "import pathlib, sys\n"
+        f"pathlib.Path({str(worktree / 'ran')!r}).write_text("
+        "'worktree:' + sys.stdin.read())\n"
+    )
+    result = _run(event, worktree / ".claude", project, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert (worktree / "ran").read_text().startswith("worktree:")
+    assert not (project / "ran").exists()
+
+
+@pytest.mark.parametrize(("event", "script", "missing_exit"), HOOKS)
 def test_hook_falls_back_to_git_toplevel(
     tmp_path: Path, event: str, script: str, missing_exit: int
 ) -> None:
