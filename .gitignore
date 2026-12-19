@@ -37,6 +37,9 @@ junit.xml
 .DS_Store
 .claude/hooks/.stop-test-blocks
 .claude/hooks/.codex-stop-test-blocks
+# Per-worktree counters (run-tests-on-stop.py _tree_marker).
+.claude/hooks/.stop-test-blocks-*
+.claude/hooks/.codex-stop-test-blocks-*
 .claude/worktrees/
 .claude/settings.local.json
 CLAUDE.local.md

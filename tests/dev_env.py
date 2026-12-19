@@ -28,14 +28,16 @@ def make_dev_environment(
         / "site-packages"
     )
     package = (import_root if import_root is not None else root) / "src/skeino"
-    package.mkdir(parents=True)
+    # A linked worktree already has the committed package; reuse it.
+    package.mkdir(parents=True, exist_ok=True)
     (package / "__init__.py").write_text("")
     (site / "skeino.pth").write_text(str(package.parent) + "\n")
     pytest = site / "pytest"
     pytest.mkdir()
     (pytest / "__init__.py").write_text("")
+    # Records the directory pytest ran in, so tests can pin the tree.
     (pytest / "__main__.py").write_text(
-        "import pathlib\n"
-        f"pathlib.Path({str(root / 'pytest-ran')!r}).write_text('ran')\n"
+        "import os, pathlib\n"
+        f"pathlib.Path({str(root / 'pytest-ran')!r}).write_text(os.getcwd())\n"
     )
     return root / ".venv/bin/python"
