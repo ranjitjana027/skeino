@@ -166,8 +166,9 @@ def main() -> None:
             # every desktop worktree session runs this one copy of the script.
             target = _Target(tree, _tree_marker(tree))
             inspecting.append(tree)
-            if _common_dir(tree) != project_common:
-                # A stale registration whose path now holds another repository.
+            if not (tree / ".git").is_file() or _common_dir(tree) != project_common:
+                # A stale registration whose path now holds another repository,
+                # or a bare directory (git would walk up to an enclosing repo).
                 target = _Target(PROJECT_DIR, RETRY_MARKER)
         inspecting.append(target.tree)
         touched = _touched_code_paths(target.tree)
