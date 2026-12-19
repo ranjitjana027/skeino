@@ -42,8 +42,8 @@ worktree when it belongs to the same repository, so the tree being edited is
 the one validated; a different repository's hooks never run while
 `$CLAUDE_PROJECT_DIR` is set and non-empty. Desktop worktree sessions run hooks
 from the main checkout; there the stop hook reads the `cwd` field of its JSON
-input and validates that directory's worktree when it shares the repository's
-Git common directory, and ignores a `cwd` in any other repository. Codex hooks resolve
+input and validates the worktree holding it when `git worktree list` registers
+that worktree, with its own retry count; a `cwd` anywhere else is ignored. Codex hooks resolve
 from the Git worktree. If a script is missing, the command says where it
 looked: the edit gate refuses the edit, and the stop hook reports that tests
 did not run without blocking the stop. The stop hook invokes this

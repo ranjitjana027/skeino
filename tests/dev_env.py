@@ -35,8 +35,9 @@ def make_dev_environment(
     pytest = site / "pytest"
     pytest.mkdir()
     (pytest / "__init__.py").write_text("")
+    # Records the directory pytest ran in, so tests can pin the tree.
     (pytest / "__main__.py").write_text(
-        "import pathlib\n"
-        f"pathlib.Path({str(root / 'pytest-ran')!r}).write_text('ran')\n"
+        "import os, pathlib\n"
+        f"pathlib.Path({str(root / 'pytest-ran')!r}).write_text(os.getcwd())\n"
     )
     return root / ".venv/bin/python"
