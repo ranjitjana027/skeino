@@ -37,7 +37,7 @@ Claude Code runs a hook in the session's current directory, which may be
 outside the repository or inside another one. So `.claude/settings.json` finds
 the scripts from `$CLAUDE_PROJECT_DIR` (the directory the session started in),
 or from the Git toplevel when that variable is unset or empty. The edit gate
-always runs that trusted copy. The stop hook runs the copy in the shell's
+always runs that project copy, never the copy in a worktree being edited. The stop hook runs the copy in the shell's
 worktree when it belongs to the same repository, so the tree being edited is
 the one validated; a different repository's hooks never run while
 `$CLAUDE_PROJECT_DIR` is set and non-empty. Desktop worktree sessions run hooks

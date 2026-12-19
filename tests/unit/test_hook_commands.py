@@ -53,9 +53,13 @@ def _run(
     project_dir: Path | None,
     ceiling: Path,
     path_prefix: Path | None = None,
+    cdpath: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.pop("CLAUDE_PROJECT_DIR", None)
+    env.pop("CDPATH", None)
+    if cdpath is not None:
+        env["CDPATH"] = str(cdpath)
     # Keep ``git rev-parse`` from walking up into a repository above tmp_path.
     env["GIT_CEILING_DIRECTORIES"] = str(ceiling)
     if project_dir is not None:
@@ -100,8 +104,8 @@ def test_hook_ignores_other_repository_in_cwd(
 @pytest.mark.parametrize(
     ("event", "script", "expected"),
     [
-        # The edit gate is a security control: always the trusted project copy,
-        # never one the agent can edit in the worktree.
+        # The edit gate is a security control: always the project copy, never
+        # the copy in the worktree being edited.
         ("PreToolUse", "protect-files.py", "project"),
         # The stop guard must validate the worktree being edited.
         ("Stop", "run-tests-on-stop.py", "worktree"),
@@ -151,6 +155,20 @@ def test_stop_hook_never_runs_another_repository_on_old_git(tmp_path: Path) -> N
     )
     shim.chmod(0o755)
     result = _run("Stop", other, project, tmp_path, path_prefix=tools)
+    assert result.returncode == 0, result.stderr
+    assert (project / "ran").read_text().startswith("project:")
+    assert not (other / "ran").exists()
+
+
+def test_stop_hook_ignores_exported_cdpath(tmp_path: Path) -> None:
+    # `cd .git` consults CDPATH first; a decoy repository on it made two
+    # unrelated repositories resolve to the same common dir.
+    script = "run-tests-on-stop.py"
+    project = _project(tmp_path / "project", script, "project")
+    other = _project(tmp_path / "other", script, "other")
+    decoy = tmp_path / "decoy"
+    subprocess.run(["git", "init", "-q", str(decoy)], check=True)
+    result = _run("Stop", other, project, tmp_path, cdpath=decoy)
     assert result.returncode == 0, result.stderr
     assert (project / "ran").read_text().startswith("project:")
     assert not (other / "ran").exists()
