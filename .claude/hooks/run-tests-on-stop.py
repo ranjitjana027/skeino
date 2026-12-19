@@ -11,6 +11,11 @@ Loop guard: each consecutive block bumps a marker-file counter; after
 unfixable failure can be reported to the user instead of looping forever).
 A green run resets the counter. When the guard gives up, it still reports the
 final failure (with the test output tail) as a non-blocking system message.
+
+Which tree: the Stop payload's ``cwd`` when it lies in a worktree of this
+repository (same common git dir), else the checkout this script lives in.
+Desktop worktree sessions run the main checkout's copy of this hook with
+``CLAUDE_PROJECT_DIR`` at the main checkout; only ``cwd`` names the worktree.
 """
 
 import json
@@ -30,12 +35,61 @@ RETRY_MARKER = Path(__file__).resolve().parent / MARKER_NAME
 MAX_BLOCKS = 3
 
 
-def _touched_code_paths() -> bool:
+def _git_dirs(directory: Path) -> "tuple[Path, Path] | None":
+    """Physical (toplevel, common git dir) of ``directory``'s repository.
+
+    ``None`` when ``directory`` is not inside a git repository; any other git
+    failure raises, so the caller fails closed.
+    """
+    env = os.environ.copy()
+    env["LC_ALL"] = "C"  # match git's "not a git repository" untranslated
+    result = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel", "--git-common-dir"],
+        cwd=directory,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode:
+        if "not a git repository" in result.stderr:
+            return None
+        raise RuntimeError(result.stderr.strip() or f"git exited {result.returncode}")
+    lines = result.stdout.splitlines()
+    if len(lines) != 2:
+        raise RuntimeError(f"unexpected git rev-parse output: {result.stdout!r}")
+    # The common dir may be relative to ``directory``. Resolving both is the
+    # physical-path comparison the settings command makes with
+    # ``cd "$d" && pwd -P``, without --path-format (git >= 2.31) or CDPATH.
+    return (
+        Path(lines[0]).resolve(strict=True),
+        (directory / lines[1]).resolve(strict=True),
+    )
+
+
+def _tree_to_validate(payload: object) -> Path:
+    """The payload ``cwd``'s worktree if it shares this repository, else ours."""
+    cwd = payload.get("cwd") if isinstance(payload, dict) else None
+    if not isinstance(cwd, str) or not cwd:
+        return PROJECT_DIR
+    directory = Path(cwd)
+    if not directory.is_absolute() or not directory.is_dir():
+        return PROJECT_DIR
+    edited = _git_dirs(directory)
+    if edited is None:
+        return PROJECT_DIR  # not a repository: nothing of ours to validate
+    project = _git_dirs(PROJECT_DIR)
+    if project is None or project[1] != edited[1]:
+        return PROJECT_DIR  # another repository: never run its code
+    return edited[0]
+
+
+def _touched_code_paths(tree: Path) -> bool:
     """Detect staged, unstaged, and untracked code or environment tooling."""
     result = subprocess.run(
         # --untracked-files=all lists files inside brand-new directories too.
         ["git", "status", "--porcelain", "--untracked-files=all"],
-        cwd=PROJECT_DIR,
+        cwd=tree,
         capture_output=True,
         text=True,
         check=False,
@@ -72,13 +126,16 @@ def _consecutive_blocks() -> int:
 
 
 def main() -> None:
+    payload: object = None
     try:
-        json.load(sys.stdin)
+        payload = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):
-        pass  # Payload is informational here; never break stopping over it.
+        pass  # An unusable payload falls back to this checkout.
 
+    tree = PROJECT_DIR
     try:
-        touched = _touched_code_paths()
+        tree = _tree_to_validate(payload)
+        touched = _touched_code_paths(tree)
     except (OSError, RuntimeError) as exc:
         # Fail closed, but through the retry budget below: a persistent git
         # failure must not block every stop forever.
@@ -89,7 +146,7 @@ def main() -> None:
                 stdout="",
                 stderr=(
                     f"Cannot inspect worktree changes: {exc}\n"
-                    f"Check that `git status` works in {PROJECT_DIR}.\n"
+                    f"Check that `git status` works in {tree}.\n"
                 ),
             )
         )
@@ -102,15 +159,15 @@ def main() -> None:
     env = os.environ.copy()
     for key in ("PYTHONPATH", "PYTHONHOME", "CONDA_PREFIX", "POETRY_ACTIVE"):
         env.pop(key, None)
-    env["VIRTUAL_ENV"] = str(PROJECT_DIR / ".venv")
-    env["PATH"] = str(PROJECT_DIR / ".venv/bin") + os.pathsep + env.get("PATH", "")
-    python = PROJECT_DIR / ".venv" / "bin" / "python"
+    env["VIRTUAL_ENV"] = str(tree / ".venv")
+    env["PATH"] = str(tree / ".venv/bin") + os.pathsep + env.get("PATH", "")
+    python = tree / ".venv" / "bin" / "python"
     try:
-        if (PROJECT_DIR / ".venv").is_symlink():
+        if (tree / ".venv").is_symlink():
             raise OSError("Refusing a symlinked .venv")
         result = subprocess.run(
-            [str(python), str(PROJECT_DIR / "scripts/check_dev_env.py")],
-            cwd=PROJECT_DIR,
+            [str(python), str(tree / "scripts/check_dev_env.py")],
+            cwd=tree,
             env=env,
             capture_output=True,
             text=True,
@@ -118,12 +175,12 @@ def main() -> None:
         )
         if result.returncode:
             result.stderr += (
-                "\nRun sh scripts/setup-dev.sh python3.13 in this worktree.\n"
+                f"\nRun sh scripts/setup-dev.sh python3.13 in {tree}.\n"
             )
         else:
             result = subprocess.run(
                 [str(python), "-m", "pytest", "--cov", "-q", "-x"],
-                cwd=PROJECT_DIR,
+                cwd=tree,
                 env=env,
                 capture_output=True,
                 text=True,
@@ -136,7 +193,7 @@ def main() -> None:
             stdout="",
             stderr=(
                 f"Cannot run this worktree's tests: {exc}\n"
-                "Run sh scripts/setup-dev.sh python3.13 in this worktree.\n"
+                f"Run sh scripts/setup-dev.sh python3.13 in {tree}.\n"
             ),
         )
     if result.returncode == 0:

@@ -113,7 +113,7 @@ def test_touched_code_paths(
     monkeypatch: pytest.MonkeyPatch, status: str, expected: bool
 ) -> None:
     calls = _fake_git(monkeypatch, status)
-    assert stop_hook._touched_code_paths() is expected
+    assert stop_hook._touched_code_paths(Path("/tree")) is expected
     # Without this flag git collapses a new directory into "?? dir/".
     assert "--untracked-files=all" in calls[0]
 
@@ -121,7 +121,7 @@ def test_touched_code_paths(
 def _failing_suite(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     marker = tmp_path / ".marker"
     monkeypatch.setattr(stop_hook, "RETRY_MARKER", marker)
-    monkeypatch.setattr(stop_hook, "_touched_code_paths", lambda: True)
+    monkeypatch.setattr(stop_hook, "_touched_code_paths", lambda _tree: True)
     monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
 
     def run(cmd: list[str], **_: object) -> SimpleNamespace:
@@ -253,7 +253,7 @@ def test_stop_hook_validates_actual_environment_before_running_tests(
     marker.write_text("1")
     monkeypatch.setattr(stop_hook, "PROJECT_DIR", tmp_path)
     monkeypatch.setattr(stop_hook, "RETRY_MARKER", marker)
-    monkeypatch.setattr(stop_hook, "_touched_code_paths", lambda: True)
+    monkeypatch.setattr(stop_hook, "_touched_code_paths", lambda _tree: True)
     monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
     if contamination == "none":
         stop_hook.main()
@@ -331,3 +331,119 @@ def test_stop_hook_gives_up_when_git_status_keeps_failing(
     out = json.loads(capsys.readouterr().out)
     assert "Cannot inspect worktree changes" in out["systemMessage"]
     assert not marker.exists()
+
+
+def _repo_with_dev_env(root: Path) -> list[str]:
+    """A committed repository with the dev scripts and its own ``.venv``."""
+    dev_env.copy_dev_scripts(root)
+    dev_env.make_dev_environment(root)
+    (root / ".gitignore").write_text(".venv/\npytest-ran\n")
+    git = ["git", "-C", str(root)]
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run(
+        [*git, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "i"],
+        check=True,
+    )
+    return git
+
+
+def _real_stop(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, project: Path, payload: object
+) -> Path:
+    """Run the stop hook in-process with real git, as installed in ``project``."""
+    for key in [k for k in stop_hook.os.environ if k.startswith("GIT_")]:
+        monkeypatch.delenv(key)
+    # Keep ``git rev-parse`` from walking up into a repository above tmp_path.
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    marker = tmp_path / ".marker"
+    monkeypatch.setattr(stop_hook, "PROJECT_DIR", project)
+    monkeypatch.setattr(stop_hook, "RETRY_MARKER", marker)
+    raw = payload if isinstance(payload, str) else json.dumps(payload)
+    monkeypatch.setattr("sys.stdin", io.StringIO(raw))
+    stop_hook.main()
+    return marker
+
+
+@pytest.mark.parametrize("subdir", ["", "src/skeino"])
+def test_stop_hook_validates_worktree_named_by_payload_cwd(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, subdir: str
+) -> None:
+    # Desktop worktree sessions run the main checkout's hook with
+    # CLAUDE_PROJECT_DIR at the main checkout; only the payload's cwd names
+    # the worktree being edited.
+    project = tmp_path / "project"
+    git = _repo_with_dev_env(project)
+    worktree = tmp_path / "worktrees" / "feature"
+    subprocess.run([*git, "worktree", "add", "-q", str(worktree)], check=True)
+    dev_env.make_dev_environment(worktree)
+    (worktree / "src/skeino/edited.py").write_text("x = 1\n")
+    marker = _real_stop(monkeypatch, tmp_path, project, {"cwd": str(worktree / subdir)})
+    # The worktree's .venv ran its check_dev_env.py (which rejects any other
+    # interpreter or checkout) and then its pytest; the main checkout's not.
+    assert (worktree / "pytest-ran").is_file()
+    assert not (project / "pytest-ran").exists()
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("kind", ["unrelated-repo", "not-a-repo", "missing"])
+def test_stop_hook_ignores_payload_cwd_outside_the_repository(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str
+) -> None:
+    project = tmp_path / "project"
+    _repo_with_dev_env(project)
+    (project / "src/skeino/edited.py").write_text("x = 1\n")
+    other = tmp_path / "other"
+    if kind == "unrelated-repo":
+        _repo_with_dev_env(other)
+        (other / "src/skeino/edited.py").write_text("x = 1\n")
+    elif kind == "not-a-repo":
+        other.mkdir()
+    marker = _real_stop(monkeypatch, tmp_path, project, {"cwd": str(other)})
+    assert (project / "pytest-ran").is_file()
+    assert not (other / "pytest-ran").exists()
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("payload", ["not json", [], {"cwd": 3}, {"cwd": ""}])
+def test_stop_hook_falls_back_to_project_on_unusable_payload(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, payload: object
+) -> None:
+    project = tmp_path / "project"
+    _repo_with_dev_env(project)
+    (project / "src/skeino/edited.py").write_text("x = 1\n")
+    _real_stop(monkeypatch, tmp_path, project, payload)
+    assert (project / "pytest-ran").is_file()
+
+
+def test_stop_hook_blocks_when_payload_worktree_cannot_be_resolved(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # A git failure while resolving the payload's tree (other than "not a
+    # repository") fails closed through the retry budget, even though the
+    # project's own ``git status`` is clean.
+    marker = tmp_path / ".marker"
+    monkeypatch.setattr(stop_hook, "RETRY_MARKER", marker)
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"cwd": str(tmp_path)})))
+    calls: list[list[str]] = []
+
+    def run(cmd: list[str], **_: object) -> SimpleNamespace:
+        calls.append(cmd)
+        if "rev-parse" in cmd:
+            return SimpleNamespace(returncode=128, stdout="", stderr="git failed")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(
+        stop_hook,
+        "subprocess",
+        SimpleNamespace(run=run, CompletedProcess=subprocess.CompletedProcess),
+    )
+    with pytest.raises(SystemExit) as exc:
+        stop_hook.main()
+    assert exc.value.code == 2
+    assert "git failed" in capsys.readouterr().err
+    assert marker.read_text() == "1"
+    assert all(cmd[0] == "git" for cmd in calls)
