@@ -33,14 +33,25 @@ that supports project hooks; inspect `/hooks` to confirm they loaded. See the
 The hook commands assume a POSIX shell (`python3`, `$(git rev-parse ...)`) and have
 not been tested on native Windows; use WSL there, or add a `commandWindows`
 override in `.codex/hooks.json`.
-Both hook configurations resolve scripts from the current Git worktree rather
-than an inherited project-directory variable. The stop hook invokes this
+Claude Code runs a hook in the session's current directory, which may be
+outside the repository or inside another one. So `.claude/settings.json` finds
+the scripts from `$CLAUDE_PROJECT_DIR` (the directory the session started in),
+or from the Git toplevel when that variable is unset or empty. The edit gate
+always runs that project copy, never the copy in a worktree being edited. The stop hook runs the copy in the shell's
+worktree when it belongs to the same repository, so the tree being edited is
+the one validated; a different repository's hooks never run while
+`$CLAUDE_PROJECT_DIR` is set and non-empty. Desktop worktree sessions run hooks
+from the main checkout, which this does not yet cover. Codex hooks resolve
+from the Git worktree. If a script is missing, the command says where it
+looked: the edit gate refuses the edit, and the stop hook reports that tests
+did not run without blocking the stop. The stop hook invokes this
 worktree's `.venv/bin/python` directly, removes foreign Python/Poetry overrides,
 and validates the environment and `skeino` import path before `pytest --cov`.
 A symlinked environment or foreign editable install is rejected. Code, setup
 script, hook, and environment configuration edits trigger validation.
-Missing environments and validation failures are reported with a setup hint;
-the retry limit still applies. It never falls back to a cached environment.
+Missing environments, validation failures and `git status` failures are
+reported with a remedy; the retry limit applies to all of them. It never falls
+back to a cached environment.
 Hooks are a convenience guard, not a substitute for running all five checks.
 
 The shared skills are linked into `.claude/skills/` with symlinks, so the checkout
