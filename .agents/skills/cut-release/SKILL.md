@@ -13,8 +13,23 @@ skeino publishes to PyPI via **Trusted Publishing**: pushing a `vX.Y.Z` tag
 triggers `.github/workflows/publish.yml`, which builds and uploads. The release
 itself is just a version bump + changelog collation merged to `main`, then a tag.
 
+## 0. Create the release worktree
+
+```bash
+git fetch origin
+git worktree add ../skeino-release -b release/next origin/main
+cd ../skeino-release
+sh scripts/setup-dev.sh python3.13
+```
+
+Follow `AGENTS.md` and `CONTRIBUTING.md`: never switch another agent's checkout.
+Confirm `poetry env info --path` points to this worktree's `.venv` and
+`skeino.__file__` to its `src/skeino`. Deactivate foreign environments and clear
+Python import overrides before checks. Never remove a shared cached environment.
+
 ## 1. Decide the version (semver)
 
+Read the version and fragments in this freshly fetched release worktree.
 The version is **not** bumped per PR — decide it here at release time from the
 pending `changelog.d/` fragments (`poetry run towncrier build --draft --version
 0.0.0` previews them), bumping from `main`'s current `pyproject.toml` version:
@@ -26,20 +41,9 @@ pending `changelog.d/` fragments (`poetry run towncrier build --draft --version
 If unsure between two, ask the user. Confirm whether they want a real PyPI
 publish (default yes) or a dry run.
 
-## 2. Branch and bump
+## 2. Bump the release version
 
-```bash
-git fetch origin
-git worktree add ../skeino-release-X.Y.Z -b release/X.Y.Z origin/main
-cd ../skeino-release-X.Y.Z
-sh scripts/setup-dev.sh python3.13
-```
-
-Follow `AGENTS.md` and `CONTRIBUTING.md`: never switch another agent's checkout.
-Confirm `poetry env info --path` points to this worktree's `.venv` and
-`skeino.__file__` to its `src/skeino`. Deactivate foreign environments and clear
-Python import overrides before checks. Never remove a shared cached environment.
-
+- Rename only your release branch with `git branch -m release/X.Y.Z`.
 - `pyproject.toml`: set `version = "X.Y.Z"`.
 
 ## 3. Collate the changelog

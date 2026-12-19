@@ -97,7 +97,7 @@ build-backend = "poetry.core.masonry.api"
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 # tests/api (infra-backed, needs docker compose) is deliberately NOT listed:
-# plain `pytest` stays in-memory and sub-second. Run it explicitly with
+# plain `pytest` stays in-memory. Run it explicitly with
 # `poetry run pytest tests/api`.
 testpaths = ["tests/unit", "tests/integration"]
 

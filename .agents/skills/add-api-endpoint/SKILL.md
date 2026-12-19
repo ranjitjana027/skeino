@@ -80,13 +80,16 @@ checkpoints by id, and a deletable checkpointer.
 
 ## 5. Verify, commit, PR
 
+Format edited Python files with `poetry run ruff format <paths>` before checking.
+
 ```bash
 poetry run ruff format --check . && poetry run ruff check . \
   && poetry run mypy src && poetry run bandit -r src && poetry run pytest --cov
 ```
 
 Commit only the files for this change (leave unrelated working-tree edits like
-`.claude/settings.json` alone). Push and open the PR with
+`.claude/settings.json` alone). Push with `git push -u origin HEAD` (so the task
+branch tracks itself, rather than `origin/main`) and open the PR with
 `.github/PULL_REQUEST_TEMPLATE.md`, `Closes #N`, and a behaviour-change note if
 any. Then use the `respond-to-pr-review` skill for review feedback.
 Create PRs as drafts unless the user requests otherwise.

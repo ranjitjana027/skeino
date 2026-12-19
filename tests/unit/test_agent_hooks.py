@@ -9,6 +9,8 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
+from tests import dev_env
+
 HOOKS_DIR = Path(__file__).resolve().parents[2] / ".claude" / "hooks"
 
 
@@ -96,6 +98,11 @@ def _fake_git(monkeypatch: pytest.MonkeyPatch, status: str) -> list[list[str]]:
     [
         ("?? src/skeino/new_pkg/mod.py\n", True),
         (" M tests/unit/test_x.py\n", True),
+        (" M scripts/setup-dev.sh\n", True),
+        ("?? scripts/check_dev_env.py\n", True),
+        (" M .claude/hooks/run-tests-on-stop.py\n", True),
+        (" M .claude/settings.json\n", True),
+        (" M poetry.toml\n", True),
         # Moving a module out of src/ is still a code change.
         ("R  src/skeino/a.py -> docs/a.py\n", True),
         (" M README.md\n?? docs/new.py\n", False),
@@ -118,7 +125,9 @@ def _failing_suite(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
 
     def run(cmd: list[str], **_: object) -> SimpleNamespace:
-        return SimpleNamespace(returncode=1, stdout="FAILED test_x\n", stderr="")
+        if "-m" in cmd:
+            return SimpleNamespace(returncode=1, stdout="FAILED test_x\n", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(stop_hook, "subprocess", SimpleNamespace(run=run))
     return marker
@@ -149,12 +158,13 @@ def test_stop_hook_reports_final_failure_when_it_gives_up(
 def test_stop_hook_uses_own_environment_and_coverage(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _failing_suite(monkeypatch, tmp_path)
+    marker = _failing_suite(monkeypatch, tmp_path)
     monkeypatch.setattr(stop_hook, "PROJECT_DIR", tmp_path)
     monkeypatch.setenv("VIRTUAL_ENV", "/other-worktree/.venv")
     monkeypatch.setenv("PYTHONPATH", "/other-worktree/src")
     monkeypatch.setenv("PYTHONHOME", "/other-python")
     monkeypatch.setenv("CONDA_PREFIX", "/other-conda")
+    monkeypatch.setenv("POETRY_ACTIVE", "1")
     calls: list[tuple[list[str], dict[str, object]]] = []
 
     def run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
@@ -163,7 +173,11 @@ def test_stop_hook_uses_own_environment_and_coverage(
 
     monkeypatch.setattr(stop_hook, "subprocess", SimpleNamespace(run=run))
     stop_hook.main()
-    cmd, kwargs = calls[0]
+    assert calls[0][0] == [
+        str(tmp_path / ".venv/bin/python"),
+        str(tmp_path / "scripts/check_dev_env.py"),
+    ]
+    cmd, kwargs = calls[1]
     assert cmd == [
         str(tmp_path / ".venv/bin/python"),
         "-m",
@@ -176,7 +190,16 @@ def test_stop_hook_uses_own_environment_and_coverage(
     env = kwargs["env"]
     assert isinstance(env, dict)
     assert env["VIRTUAL_ENV"] == str(tmp_path / ".venv")
-    assert not {"PYTHONPATH", "PYTHONHOME", "CONDA_PREFIX"}.intersection(env)
+    assert str(env["PATH"]).split(stop_hook.os.pathsep)[0] == str(
+        tmp_path / ".venv/bin"
+    )
+    assert not {
+        "PYTHONPATH",
+        "PYTHONHOME",
+        "CONDA_PREFIX",
+        "POETRY_ACTIVE",
+    }.intersection(env)
+    assert not marker.exists()
 
 
 def test_stop_hook_blocks_when_local_interpreter_is_missing(
@@ -184,7 +207,7 @@ def test_stop_hook_blocks_when_local_interpreter_is_missing(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _failing_suite(monkeypatch, tmp_path)
+    marker = _failing_suite(monkeypatch, tmp_path)
 
     def run(cmd: list[str], **_: object) -> SimpleNamespace:
         raise FileNotFoundError(cmd[0])
@@ -201,3 +224,63 @@ def test_stop_hook_blocks_when_local_interpreter_is_missing(
         stop_hook.main()
     assert exc.value.code == 2
     assert "setup-dev.sh" in capsys.readouterr().err
+    assert marker.read_text() == "1"
+    marker.write_text(str(stop_hook.MAX_BLOCKS - 1))
+    monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
+    stop_hook.main()
+    assert "setup-dev.sh" in json.loads(capsys.readouterr().out)["systemMessage"]
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("contamination", ["symlink", "foreign-import", "none"])
+def test_stop_hook_validates_actual_environment_before_running_tests(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    contamination: str,
+) -> None:
+    dev_env.copy_dev_scripts(tmp_path)
+    if contamination == "symlink":
+        foreign = tmp_path / "foreign"
+        dev_env.make_dev_environment(foreign)
+        (tmp_path / ".venv").symlink_to(foreign / ".venv", target_is_directory=True)
+    else:
+        dev_env.make_dev_environment(
+            tmp_path,
+            tmp_path / "foreign" if contamination == "foreign-import" else None,
+        )
+    marker = tmp_path / ".marker"
+    marker.write_text("1")
+    monkeypatch.setattr(stop_hook, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(stop_hook, "RETRY_MARKER", marker)
+    monkeypatch.setattr(stop_hook, "_touched_code_paths", lambda: True)
+    monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
+    if contamination == "none":
+        stop_hook.main()
+        assert (tmp_path / "pytest-ran").is_file()
+        assert not marker.exists()
+    else:
+        with pytest.raises(SystemExit) as exc:
+            stop_hook.main()
+        assert exc.value.code == 2
+        output = capsys.readouterr().err
+        assert (
+            "symlinked .venv" if contamination == "symlink" else "Wrong skeino checkout"
+        ) in output
+        assert "setup-dev.sh" in output
+        assert marker.read_text() == "2"
+        assert not list(tmp_path.rglob("pytest-ran"))
+
+
+def test_stop_hook_blocks_when_git_status_fails(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def run(cmd: list[str], **_: object) -> SimpleNamespace:
+        return SimpleNamespace(returncode=128, stdout="", stderr="git failed")
+
+    monkeypatch.setattr(stop_hook, "subprocess", SimpleNamespace(run=run))
+    monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
+    with pytest.raises(SystemExit) as exc:
+        stop_hook.main()
+    assert exc.value.code == 2
+    assert "git failed" in capsys.readouterr().err

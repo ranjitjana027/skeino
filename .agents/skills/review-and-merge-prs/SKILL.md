@@ -48,6 +48,10 @@ Hold each PR to skeino's definition of done (see `AGENTS.md`):
 
 ## 3. Confirm CI
 
+If the PR is a draft, mark it ready with `gh pr ready <N>` so review bots can
+run. Re-read comments and address valid findings after this transition, and
+wait for any new checks before merging.
+
 ```bash
 gh pr checks <N> --watch --interval 20
 ```
@@ -81,9 +85,10 @@ Merge the clean one first. Then update the other branch and resolve the
 git fetch origin
 git merge origin/main   # surfaces conflicts
 # edit each file: keep both blocks, delete the <<<<<<< / ======= / >>>>>>> markers
+poetry run ruff format <edited-python-paths>
 poetry run ruff format --check . && poetry run ruff check . \
   && poetry run mypy src && poetry run bandit -r src && poetry run pytest --cov
-git commit --no-edit && git push
+git commit --no-edit && git push -u origin HEAD
 ```
 
 Wait for CI to go green again on the updated branch before merging.

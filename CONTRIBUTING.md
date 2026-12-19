@@ -33,9 +33,14 @@ that supports project hooks; inspect `/hooks` to confirm they loaded. See the
 The hook commands assume a POSIX shell (`python3`, `$(git rev-parse ...)`) and have
 not been tested on native Windows; use WSL there, or add a `commandWindows`
 override in `.codex/hooks.json`.
-The stop hook invokes this worktree's `.venv/bin/python` directly, removes
-foreign Python import overrides, and runs `pytest --cov`. A missing environment
-is reported as a failure; it never falls back to a cached Poetry environment.
+Both hook configurations resolve scripts from the current Git worktree rather
+than an inherited project-directory variable. The stop hook invokes this
+worktree's `.venv/bin/python` directly, removes foreign Python/Poetry overrides,
+and validates the environment and `skeino` import path before `pytest --cov`.
+A symlinked environment or foreign editable install is rejected. Code, setup
+script, hook, and environment configuration edits trigger validation.
+Missing environments and validation failures are reported with a setup hint;
+the retry limit still applies. It never falls back to a cached environment.
 Hooks are a convenience guard, not a substitute for running all five checks.
 
 The shared skills are linked into `.claude/skills/` with symlinks, so the checkout
@@ -74,9 +79,12 @@ settings. See [Poetry environment selection](https://python-poetry.org/docs/mana
 
 `poetry.toml` defaults new environments to `.venv`. Do not symlink or share that
 directory, and do not run `poetry env remove --all` to fix a worktree: another
-agent may still use the cached environment. Existing worktrees need the setup
-script too once these changes reach their branches. Setup can be rerun after
-dependency changes; it never clears an existing `.venv`.
+agent may still use the cached environment. Run setup in every worktree. It can
+be rerun after dependency changes and never clears an existing `.venv`.
+The interpreter argument applies only when creating `.venv`; reruns keep the
+existing interpreter. Incomplete environments are rejected before installation.
+To change Python versions, recreate only your own worktree's environment when
+no other process is using it.
 
 Keep branch switches, commits, merges, and cleanup in your assigned worktree.
 Do not switch the main checkout's branch while another agent uses it. Git

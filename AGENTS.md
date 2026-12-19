@@ -109,7 +109,7 @@ see `review-and-merge-prs`; to ship a release, see `cut-release`.
   backend has is a strict xfail in that backend's `KNOWN_GAPS`.
 - `tests/api/` runs against **real** Postgres/Mongo/Redis from
   `docker-compose.yml` with a real LangGraph echo graph. It is excluded from
-  plain `pytest` via `testpaths` (keeps the default suite sub-second) — run it
+  plain `pytest` via `testpaths` (keeps the default suite self-contained) — run it
   explicitly with `poetry run pytest tests/api`; it fails loud when the
   services are down.
 

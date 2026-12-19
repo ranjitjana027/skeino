@@ -11,6 +11,7 @@ on:
       - "poetry.toml"
       - "scripts/**"
       - ".claude/hooks/**"
+      - ".claude/settings.json"
       - ".codex/hooks.json"
       - ".github/workflows/ci.yml"
       - "codecov.yml"
