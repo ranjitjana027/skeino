@@ -41,7 +41,7 @@ def _touched_code_paths() -> bool:
         check=False,
     )
     if result.returncode:
-        raise RuntimeError(f"Cannot inspect worktree changes: {result.stderr}")
+        raise RuntimeError(result.stderr.strip() or f"git exited {result.returncode}")
     for line in result.stdout.splitlines():
         # Porcelain format: ``XY path`` (or ``XY old -> new`` for renames).
         # Check both sides so moving a file out of src/ or tests/ still counts.
@@ -80,8 +80,20 @@ def main() -> None:
     try:
         touched = _touched_code_paths()
     except (OSError, RuntimeError) as exc:
-        print(f"Stop blocked: {exc}", file=sys.stderr)
-        sys.exit(2)
+        # Fail closed, but through the retry budget below: a persistent git
+        # failure must not block every stop forever.
+        _block_or_give_up(
+            subprocess.CompletedProcess(
+                args=["git", "status"],
+                returncode=1,
+                stdout="",
+                stderr=(
+                    f"Cannot inspect worktree changes: {exc}\n"
+                    f"Check that `git status` works in {PROJECT_DIR}.\n"
+                ),
+            )
+        )
+        return
     if not touched:
         RETRY_MARKER.unlink(missing_ok=True)
         return
@@ -130,7 +142,11 @@ def main() -> None:
     if result.returncode == 0:
         RETRY_MARKER.unlink(missing_ok=True)
         return
+    _block_or_give_up(result)
 
+
+def _block_or_give_up(result: "subprocess.CompletedProcess[str]") -> None:
+    """Block the stop (exit 2), or let it through after ``MAX_BLOCKS``."""
     blocks = _consecutive_blocks() + 1
     tail = "\n".join((result.stdout + result.stderr).splitlines()[-40:])
     if blocks >= MAX_BLOCKS:

@@ -272,15 +272,62 @@ def test_stop_hook_validates_actual_environment_before_running_tests(
         assert not list(tmp_path.rglob("pytest-ran"))
 
 
-def test_stop_hook_blocks_when_git_status_fails(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def _failing_git(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
+) -> tuple[Path, list[list[str]]]:
+    """Make ``git status`` fail (non-zero exit or missing binary)."""
+    marker = tmp_path / ".marker"
+    monkeypatch.setattr(stop_hook, "RETRY_MARKER", marker)
+    monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
+    calls: list[list[str]] = []
+
     def run(cmd: list[str], **_: object) -> SimpleNamespace:
+        calls.append(cmd)
+        if failure == "missing":
+            raise FileNotFoundError("git not found")
         return SimpleNamespace(returncode=128, stdout="", stderr="git failed")
 
-    monkeypatch.setattr(stop_hook, "subprocess", SimpleNamespace(run=run))
-    monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
+    monkeypatch.setattr(
+        stop_hook,
+        "subprocess",
+        SimpleNamespace(run=run, CompletedProcess=subprocess.CompletedProcess),
+    )
+    return marker, calls
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"), [("exit", "git failed"), ("missing", "git not found")]
+)
+def test_stop_hook_blocks_when_git_status_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    failure: str,
+    message: str,
+) -> None:
+    marker, calls = _failing_git(monkeypatch, tmp_path, failure)
     with pytest.raises(SystemExit) as exc:
         stop_hook.main()
     assert exc.value.code == 2
-    assert "git failed" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert message in err
+    assert "git status" in err  # names the remedy, not just the symptom
+    # The failure counts toward the retry budget like any other block.
+    assert marker.read_text() == "1"
+    # Nothing past the git inspection runs: no env check, no pytest.
+    assert all(cmd[0] == "git" for cmd in calls)
+
+
+@pytest.mark.parametrize("failure", ["exit", "missing"])
+def test_stop_hook_gives_up_when_git_status_keeps_failing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    failure: str,
+) -> None:
+    marker, _ = _failing_git(monkeypatch, tmp_path, failure)
+    marker.write_text(str(stop_hook.MAX_BLOCKS - 1))
+    stop_hook.main()  # does not block, so no SystemExit
+    out = json.loads(capsys.readouterr().out)
+    assert "Cannot inspect worktree changes" in out["systemMessage"]
+    assert not marker.exists()
