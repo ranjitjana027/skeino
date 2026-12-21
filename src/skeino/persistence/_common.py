@@ -4,8 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Final
 from uuid import UUID
 
-from fastapi import HTTPException, status
-
+from skeino.errors import ConflictError
 from skeino.persistence.base import RunRow, ThreadRow
 from skeino.schemas import (
     JsonValue,
@@ -52,20 +51,16 @@ def ttl_payload(
     }
 
 
-def thread_exists_error(thread_id: str) -> HTTPException:
-    """409 for creating a thread whose id is taken (``if_exists="raise"``)."""
-    return HTTPException(
-        status_code=status.HTTP_409_CONFLICT,
-        detail=f"Thread {thread_id} already exists.",
-    )
+def thread_exists_error(thread_id: str) -> ConflictError:
+    """Conflict for creating a thread whose id is taken (``if_exists="raise"``)."""
+    return ConflictError(f"Thread {thread_id} already exists.")
 
 
-def thread_reread_error(thread_id: str) -> HTTPException:
-    """409 for a ``do_nothing`` conflict whose existing row vanished."""
-    return HTTPException(
-        status_code=status.HTTP_409_CONFLICT,
-        detail=f"Thread {thread_id} insert conflicted but the row "
-        "could not be re-read (concurrent delete?).",
+def thread_reread_error(thread_id: str) -> ConflictError:
+    """Conflict for a ``do_nothing`` insert whose existing row vanished."""
+    return ConflictError(
+        f"Thread {thread_id} insert conflicted but the row "
+        "could not be re-read (concurrent delete?)."
     )
 
 

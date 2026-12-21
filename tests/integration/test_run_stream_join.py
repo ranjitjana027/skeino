@@ -30,8 +30,9 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 
+from skeino.errors import ConflictError, InvalidInputError, OperationFailedError
 from skeino.schemas import RunCreateRequest
 from tests.conftest import FakeGraph, build_test_app
 
@@ -699,10 +700,9 @@ async def test_interrupt_cancels_stream_while_waiting_for_execution_lock() -> No
         lock.release()
         run, events = await asyncio.wait_for(replacement, 5)
         await _drain(events)
-        with pytest.raises(HTTPException) as superseded:
+        with pytest.raises(ConflictError) as superseded:
             await queued
-        assert superseded.value.status_code == 409
-        assert "superseded" in superseded.value.detail
+        assert "superseded" in str(superseded.value)
         assert (await ops.get_run(_THREAD, str(run.run_id))).status == "success"
         assert not lock.locked()
 
@@ -733,9 +733,8 @@ async def test_interrupt_supersedes_a_stream_while_its_row_is_being_inserted() -
             5,
         )
         await _drain(events)
-        with pytest.raises(HTTPException) as superseded:
+        with pytest.raises(ConflictError):
             await queued
-        assert superseded.value.status_code == 409
         assert (await ops.get_run(_THREAD, str(run.run_id))).status == "success"
         assert not ops._lock_manager.get(_THREAD).locked()
 
@@ -768,9 +767,8 @@ def test_ops_join_rejects_bad_last_event_id_before_streaming() -> None:
     assert _parse_last_event_id("  ") is None
     assert _parse_last_event_id("-1") == -1
     assert _parse_last_event_id(" 7 ") == 7
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(InvalidInputError):
         _parse_last_event_id("abc")
-    assert exc.value.status_code == 422
 
 
 # --- real compiled graph -------------------------------------------------------
@@ -1152,9 +1150,8 @@ async def test_superseded_stream_whose_insert_committed_is_not_stranded() -> Non
             5,
         )
         await _drain(events)
-        with pytest.raises(HTTPException) as superseded:
+        with pytest.raises(ConflictError):
             await queued
-        assert superseded.value.status_code == 409
         stranded = str(rows[0]["run_id"])
         assert (await ops.get_run(_THREAD, stranded)).status == "interrupted"
         # The superseding run owns the thread status.
@@ -1479,9 +1476,9 @@ async def test_stateless_stream_failing_before_admission_discards_its_thread_onc
 
         ops._discard_thread = count
         ops._thread_ops.ensure_thread_for_run = AsyncMock(
-            side_effect=HTTPException(status_code=503, detail="store down")
+            side_effect=OperationFailedError("store down")
         )
-        with pytest.raises(HTTPException):
+        with pytest.raises(OperationFailedError):
             await ops.create_stateless_streaming_run(_request())
         assert len(discarded) == 1
 

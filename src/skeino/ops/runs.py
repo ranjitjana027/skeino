@@ -16,10 +16,17 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, AsyncGenerator, AsyncIterator, Final
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException, status
 from langchain_core.callbacks import UsageMetadataCallbackHandler
 
 from skeino.concurrency import BackgroundRunRegistry, ThreadLockManager
+from skeino.errors import (
+    ConflictError,
+    InvalidInputError,
+    InvalidRequestError,
+    NotFoundError,
+    OperationFailedError,
+    SkeinoError,
+)
 from skeino.ops.assistants import AssistantOps
 from skeino.ops.threads import ThreadOps
 from skeino.persistence import MetadataStoreProtocol, RunRow
@@ -90,7 +97,8 @@ def _parse_last_event_id(value: str | None) -> int | None:
     ``-1`` — what the SDK's ``useStream`` sends to mean "from the beginning" —
     replays everything. Blank means no header. Anything else (including a
     negative id other than ``-1``) is a client bug, and replaying from a
-    guessed position would silently drop or repeat events, so it is a 422.
+    guessed position would silently drop or repeat events, so it raises
+    ``InvalidInputError``.
     """
     if value is None or not value.strip():
         return None
@@ -99,12 +107,9 @@ def _parse_last_event_id(value: str | None) -> int | None:
     except ValueError:
         last_event_id = None
     if last_event_id is None or last_event_id < -1:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=(
-                f"Invalid Last-Event-ID {value!r}: expected an event id "
-                "(a non-negative integer) or -1."
-            ),
+        raise InvalidInputError(
+            f"Invalid Last-Event-ID {value!r}: expected an event id "
+            "(a non-negative integer) or -1."
         )
     return last_event_id
 
@@ -227,7 +232,7 @@ class RunOps:
         Mirrors the LangGraph SDK ``runs.join`` contract (returns the final
         graph state values). If the run is already terminal this returns at once.
         """
-        run = await self.get_run(thread_id, run_id)  # 404 if unknown
+        run = await self.get_run(thread_id, run_id)  # NotFoundError if unknown
         await self._await_admission(run_id)
         task = self._registry.get(run_id)
         if task is None:
@@ -241,12 +246,8 @@ class RunOps:
             # running in this process (e.g. another worker, or a row stranded
             # by a crash). Fail fast rather than return a non-terminal snapshot
             # and break the contract.
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    f"Run {run_id} is {run.status} with no joinable task "
-                    "on this server."
-                ),
+            raise ConflictError(
+                f"Run {run_id} is {run.status} with no joinable task on this server."
             )
         output, _tokens = await self._collect_terminal_output(thread_id, run_id, task)
         return output
@@ -262,27 +263,24 @@ class RunOps:
         """Cancel an in-flight run.
 
         ``action="interrupt"`` cancels the run and leaves it ``interrupted``;
-        ``action="rollback"`` cancels it and deletes the run row. Returns 409 if
-        the run is already terminal or has no task in this process to cancel.
+        ``action="rollback"`` cancels it and deletes the run row. Raises
+        ``ConflictError`` if the run is already terminal or has no task in this
+        process to cancel.
 
         ``rollback`` always waits for the task to fully unwind before deleting,
         regardless of ``wait`` — otherwise a still-running task could keep
         mutating thread state (and race the deletion with its own persistence)
         after the row is already gone.
         """
-        run = await self.get_run(thread_id, run_id)  # 404 if unknown
+        run = await self.get_run(thread_id, run_id)  # NotFoundError if unknown
         if run.status in _TERMINAL_STATUSES:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Run {run_id} is already {run.status}; nothing to cancel.",
+            raise ConflictError(
+                f"Run {run_id} is already {run.status}; nothing to cancel."
             )
         cancel_wait = wait or action == "rollback"
         cancelled = await self._registry.cancel(run_id, wait=cancel_wait)
         if not cancelled:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(f"Run {run_id} has no cancellable task on this server."),
-            )
+            raise ConflictError(f"Run {run_id} has no cancellable task on this server.")
         if action == "rollback":
             # rollback always waited above, so the task has fully unwound.
             await self._metadata_store.delete_run(thread_id, run_id)
@@ -298,12 +296,11 @@ class RunOps:
         # Its ``CancelledError`` handler persists ``interrupted`` as it exits.
 
     async def delete_run(self, thread_id: str, run_id: str) -> None:
-        """Delete a terminal run row. Returns 409 if the run is still active."""
-        run = await self.get_run(thread_id, run_id)  # 404 if unknown
+        """Delete a terminal run row. Raises ConflictError if it is still active."""
+        run = await self.get_run(thread_id, run_id)  # NotFoundError if unknown
         if run.status not in _TERMINAL_STATUSES:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Run {run_id} is {run.status}; cancel it before deleting.",
+            raise ConflictError(
+                f"Run {run_id} is {run.status}; cancel it before deleting."
             )
         await self._metadata_store.delete_run(thread_id, run_id)
 
@@ -353,9 +350,8 @@ class RunOps:
         self._validate_run_request(request)
         stream_modes = coerce_stream_modes(request.stream_mode)
         if "events" in stream_modes and len(stream_modes) > 1:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="'events' stream_mode cannot be combined with other modes.",
+            raise InvalidRequestError(
+                "'events' stream_mode cannot be combined with other modes."
             )
         run_id = str(uuid4())
         lock = self._lock_manager.get(thread_id)
@@ -505,10 +501,9 @@ class RunOps:
                 run_id,
                 thread_id,
             )
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Run {run_id} was superseded by a newer run "
-                "(multitask_strategy) before it started.",
+            raise ConflictError(
+                f"Run {run_id} was superseded by a newer run "
+                "(multitask_strategy) before it started."
             ) from None
 
         return run, self._relay(
@@ -537,13 +532,15 @@ class RunOps:
           ``values`` event (no id), then ``end`` — or ``error`` if it failed.
         * A background run (``POST /runs``, which streams nothing): wait for
           it, then the same final-state events.
-        * A run that is in flight with no stream or task in this process: 409.
+        * A run that is in flight with no stream or task in this process:
+          ``ConflictError``.
 
-        Unknown thread, unknown run, or a run of another thread: 404. A
-        malformed ``Last-Event-ID``: 422. All are raised before the response
-        starts, so they arrive as real HTTP statuses.
+        Unknown thread, unknown run, or a run of another thread:
+        ``NotFoundError``. A malformed ``Last-Event-ID``: ``InvalidInputError``.
+        All are raised before the response starts, so the api edge can still
+        map them to HTTP statuses.
         """
-        run = await self.get_run(thread_id, run_id)  # 404 if unknown
+        run = await self.get_run(thread_id, run_id)  # NotFoundError if unknown
         after = _parse_last_event_id(last_event_id)
         # A run still being admitted has no event stream yet; once admitted it
         # has one to attach to.
@@ -559,20 +556,14 @@ class RunOps:
             producer_finished and (after is None or not stream.resumable)
         ):
             if after is not None and after > stream.last_event_id:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail=(
-                        f"Last-Event-ID {after} is ahead of run {run_id}'s event "
-                        f"stream (last id {stream.last_event_id})."
-                    ),
+                raise ConflictError(
+                    f"Last-Event-ID {after} is ahead of run {run_id}'s event "
+                    f"stream (last id {stream.last_event_id})."
                 )
             if after is not None and stream.cursor_expired(after):
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail=(
-                        f"Last-Event-ID {after} predates the retained event window "
-                        f"for run {run_id}."
-                    ),
+                raise ConflictError(
+                    f"Last-Event-ID {after} predates the retained event window "
+                    f"for run {run_id}."
                 )
             return self._relay(
                 stream.subscribe(after=after, stream_modes=stream_modes),
@@ -585,12 +576,9 @@ class RunOps:
             # its local handles being removed. Use a fresh persisted status.
             run = await self.get_run(thread_id, run_id)
         if task is None and run.status not in _TERMINAL_STATUSES:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    f"Run {run_id} is {run.status} but has no event stream on "
-                    "this server to join."
-                ),
+            raise ConflictError(
+                f"Run {run_id} is {run.status} but has no event stream on "
+                "this server to join."
             )
         return self._final_state_events(
             thread_id,
@@ -923,14 +911,11 @@ class RunOps:
             self._validate_run_request(payload)
             _, result = await self._execute_graph_run(thread_id, payload, run_id=run_id)
             return self._streamer.filter_values(serialize_value(result))
-        except HTTPException:
+        except SkeinoError:
             raise
         except Exception as exc:
             logger.error("Stateless run failed: %s", exc, exc_info=exc)
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=str(exc),
-            ) from exc
+            raise OperationFailedError(str(exc)) from exc
         finally:
             await self._discard_thread(thread_id)
 
@@ -968,16 +953,13 @@ class RunOps:
     def _as_stateless(self, request: RunCreateRequest) -> RunCreateRequest:
         """Adapt a run payload to a thread that does not exist yet."""
         if request.checkpoint is not None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    "A stateless run has no checkpoint history to resume from. "
-                    "Use POST /threads/{thread_id}/runs/... instead."
-                ),
+            raise InvalidRequestError(
+                "A stateless run has no checkpoint history to resume from. "
+                "Use POST /threads/{thread_id}/runs/... instead."
             )
         # if_not_exists is forced rather than honoured: the caller never sees
         # the thread id, so it cannot have created it, and the default
-        # ("reject") would 404 every stateless run.
+        # ("reject") would raise NotFoundError for every stateless run.
         return request.model_copy(update={"if_not_exists": "create"})
 
     async def _discard_thread(self, thread_id: str) -> None:
@@ -1016,10 +998,7 @@ class RunOps:
         await self._thread_ops.ensure_exists(thread_id)
         row = await self._metadata_store.fetch_run_row(thread_id, run_id)
         if row is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Run {run_id} not found for thread {thread_id}.",
-            )
+            raise NotFoundError(f"Run {run_id} not found for thread {thread_id}.")
         return self._run_row_to_model(row)
 
     # ------------------------------------------------------------------
@@ -1276,12 +1255,9 @@ class RunOps:
         if not active:
             return
         if strategy == "reject":
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    f"Thread {thread_id} already has an active run; "
-                    f"multitask strategy {strategy!r} rejected."
-                ),
+            raise ConflictError(
+                f"Thread {thread_id} already has an active run; "
+                f"multitask strategy {strategy!r} rejected."
             )
         if strategy in ("interrupt", "rollback"):
             for run_id in active:
@@ -1364,21 +1340,16 @@ class RunOps:
         """Return ``(output, tokens)`` for a finished run.
 
         The output is filtered by the graph's output schema, as the stream is.
-        Raises 404 if the run row is gone (it can be deleted by a concurrent
-        ``cancel(action=rollback)`` or ``DELETE`` while a waiter/joiner is in
-        flight) and 500 if the run itself errored.
+        Raises ``NotFoundError`` if the run row is gone (it can be deleted by a
+        concurrent ``cancel(action=rollback)`` or ``DELETE`` while a
+        waiter/joiner is in flight) and ``OperationFailedError`` if the run
+        itself errored.
         """
         final = await self._metadata_store.fetch_run_row(thread_id, run_id)
         if final is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Run {run_id} not found for thread {thread_id}.",
-            )
+            raise NotFoundError(f"Run {run_id} not found for thread {thread_id}.")
         if str(final["status"]) == _RUN_ERROR:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=final.get("error") or "Run failed.",
-            )
+            raise OperationFailedError(str(final.get("error") or "Run failed."))
         tokens = 0
         if task is not None and not task.cancelled():
             result = task.result()
@@ -1396,9 +1367,8 @@ class RunOps:
                 exc,
                 exc_info=exc,
             )
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Could not read the final state of run {run_id}.",
+            raise OperationFailedError(
+                f"Could not read the final state of run {run_id}."
             ) from exc
         return self._streamer.filter_values(output), tokens
 
@@ -1589,14 +1559,12 @@ class RunOps:
     def _validate_run_request(self, request: RunCreateRequest) -> None:
         """Reject platform-only request options that this server does not support."""
         if request.after_seconds is not None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Scheduled runs are not supported by the OSS server.",
+            raise InvalidRequestError(
+                "Scheduled runs are not supported by the OSS server."
             )
         if request.webhook is not None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Webhook callbacks are not supported by the OSS server.",
+            raise InvalidRequestError(
+                "Webhook callbacks are not supported by the OSS server."
             )
 
     def _build_run_kwargs(self, request: RunCreateRequest) -> dict[str, JsonValue]:

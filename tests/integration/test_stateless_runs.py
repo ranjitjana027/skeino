@@ -13,8 +13,11 @@ including when a stream is abandoned halfway.
 import json
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from skeino.errors import OperationFailedError
+from skeino.schemas import RunCreateRequest
 from tests.conftest import FakeGraph, build_test_app
 
 
@@ -143,6 +146,34 @@ def test_the_ephemeral_thread_is_deleted_when_the_run_fails(client_and_graph):
 
     assert res.status_code == 500
     assert len(_threads(client)) == before
+
+
+async def test_stateless_run_failure_chains_cause():
+    """A graph failure surfaces as OperationFailedError, chained to its cause."""
+    app, graph = build_test_app()
+    assert isinstance(graph, FakeGraph)
+    graph.invoke_error = RuntimeError("kaboom")
+    request = RunCreateRequest(**_payload())
+    async with app.router.lifespan_context(app):
+        with pytest.raises(OperationFailedError) as exc:
+            await app.state.skeino.run_ops.wait_stateless_run(request)
+    assert isinstance(exc.value.__cause__, RuntimeError)
+    assert str(exc.value) == "kaboom"
+
+
+def test_graph_raised_http_exception_becomes_500(client_and_graph) -> None:
+    """An HTTPException from graph code is a graph failure, not a passthrough (#187).
+
+    Ops never import fastapi, so they can't special-case it: like any other
+    graph exception it becomes a 500 whose detail is ``str(exc)``.
+    """
+    client, graph = client_and_graph
+    graph.invoke_error = HTTPException(status_code=429, detail="slow down")
+
+    res = client.post("/runs/wait", json=_payload())
+
+    assert res.status_code == 500
+    assert res.json()["detail"] == "429: slow down"
 
 
 def test_checkpoints_are_deleted_with_the_thread(client_and_graph):
